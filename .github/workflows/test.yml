@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          clean: false
       - name: Check Bash syntax
         run: |
           for file in swell install.sh uninstall.sh tests/test.sh; do
