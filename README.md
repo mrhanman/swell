@@ -22,4 +22,4 @@ No profile is required for the common case. The game must already support Waylan
 
 ## Credits and licensing
 
-SWeLL uses the separately installed [nanomatters bridge](https://github.com/nanomatters/ge-steam-overlay-wayland), a fork of [DekoDX's project](https://github.com/DekoDX/ge-steam-overlay-wayland) derived from work in Proton-GE. See the [upstream license notice](https://github.com/nanomatters/ge-steam-overlay-wayland/blob/main/LICENSE). This repository contains no bridge or Steam binaries. SWeLL is an independent project. Its distribution license is pending.
+SWeLL uses the separately installed [nanomatters bridge](https://github.com/nanomatters/ge-steam-overlay-wayland), a fork of [DekoDX's project](https://github.com/DekoDX/ge-steam-overlay-wayland) derived from work in Proton-GE. See the [upstream license notice](https://github.com/nanomatters/ge-steam-overlay-wayland/blob/main/LICENSE). This repository contains no bridge or Steam binaries. SWeLL is an independent project. SWeLL is released under the [MIT License](LICENSE).
