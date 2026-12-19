@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- Run `swell --self-test` without a game, Steam or a Vulkan bridge.
+- Enable contextual completions for Fish, Bash or Zsh with `swell --completion SHELL`. See the README for setup.
+- Find launch, diagnostic and bridge commands in the grouped `swell --help` output.
+- Separate distribution build results from in-game observations and improve reporting guidance.
+
 ## 0.5.1
 
 - Download a ready-to-install archive with a matching SHA-256 checksum.

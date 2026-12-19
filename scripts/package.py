@@ -87,6 +87,10 @@ def smoke(path, version, data):
         run("./install.sh")
         if run(exe, "--version") != "SWeLL " + version:
             raise ValueError("Installed version mismatch")
+        run(exe, "--self-test")
+        for shell in ("fish", "bash", "zsh"):
+            if not run(exe, "--completion", shell):
+                raise ValueError(f"Missing {shell} completion")
         run(exe, "--doctor", "--help")
         run(exe, "--bridge-info")
         if "Command: echo demo" not in run(exe, "--dry-run", "echo", "demo"):

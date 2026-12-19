@@ -3,22 +3,168 @@
 set -eu
 fail() { printf 'swell: %s\n' "$*" >&2; exit 1; }
 usage() {
-    echo 'SWeLL - Steam Wayland Layer Loader'
-    echo 'Usage: swell [--sdl] [--debug] [--no-profile] [--dry-run] [--] command [args...]'
-    echo '       swell --version | --check | --diagnose PID | --diagnose-app APPID'
-    echo '       swell --bridge-info | --check-updates [--upstream]'
-    echo '       swell --adopt-bridge | --update-bridge [--upstream] [--verbose] | --rollback-bridge [--dry-run]'
-    echo '       swell --remove-bridge --dry-run | --remove-bridge --yes'
-    echo '       swell --doctor [--app APPID] [--verbose] [--report]'
-    echo '       swell --identify | --create-profile PID'
-    echo
-    echo '  --doctor       Inspect the session, bridge and profiles without launching a game'
-    echo '  --check        Check default bridge files only'
-    echo '  --identify     Find profile filenames for running Steam processes'
-    echo '  --debug        Log the launch and Vulkan layer details under XDG_CACHE_HOME'
-    echo '  --dry-run      Preview the launch command without executing it'
-    echo '  --no-profile   Skip profile overrides but keep the bridge'
-    echo '  --sdl          Request Wayland for SDL games'
+    cat <<'HELP'
+SWeLL - Steam Wayland Layer Loader
+
+Steam Launch Options
+  swell %command%
+  swell --sdl %command%         Request Wayland for SDL 2 and 3
+
+Launch
+  swell [options] [--] command [args...]
+  --debug                       Log to $XDG_CACHE_HOME or ~/.cache
+  --dry-run                     Preview the command without starting it
+  --no-profile                  Ignore the game profile
+  --sdl                         Set both SDL video driver variables
+
+Diagnostics and profiles
+  --self-test                   Test wrapper behavior in a temporary home
+  --check                       Check five default bridge paths
+  --doctor [--app APPID] [--report] [--verbose]
+                                Inspect the session or a running game
+                                Use --report for Markdown, --verbose for local detail
+  --identify                    List running Steam apps and profile names
+  --create-profile PID          Create a commented profile for a running game
+  --diagnose PID                Inspect a single process
+  --diagnose-app APPID          Inspect related processes
+
+Bridge management
+  --bridge-info                 Show active and rollback revisions
+  --check-updates [--upstream]  Compare with bundled pins or upstream main
+  --adopt-bridge                Record checksums for a trusted manual install
+  --update-bridge [--upstream] [--verbose]
+                                Build and install the selected revision
+  --rollback-bridge             Restore the previous or removed build
+  --remove-bridge --yes         Remove a SWeLL build and keep a backup
+  Append --dry-run to adopt, update, rollback or remove to preview changes.
+  Example: swell --remove-bridge --dry-run
+
+Shell and version
+  --completion fish|bash|zsh    Print shell completion definitions
+  --version                     Show the installed version
+  --help, -h                    Show this help
+HELP
+}
+
+self_test() (
+    set -eu
+    local wrapper tmp result
+    wrapper=$(readlink -f -- "$0")
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    local -a isolated=(env -i "HOME=$tmp" PATH=/usr/bin:/bin SteamAppId=123
+        VK_INSTANCE_LAYERS=OTHER:VK_LAYER_VALVE_steam_overlay_64:VK_LAYER_GE_wayland_steam_overlay_back_64
+        "$wrapper")
+    mkdir -p "$tmp/.config/swell" "$tmp/Test Folder"
+    printf '%s\n' 'cwd=~/Test Folder' 'args=two words' 'env.SWELL_TEST=enabled' 'sdl=wayland' \
+        > "$tmp/.config/swell/123.conf"
+    result=$("${isolated[@]}" --dry-run /bin/false)
+    [[ $result == *'Command: /bin/false two\ words' ]] || fail 'Dry run or argument handling failed'
+    echo '[PASS] Dry run and literal arguments'
+    "${isolated[@]}" /bin/bash -c '
+        [[ $PWD == "$HOME/Test Folder" && $1 == "two words" && $SWELL_TEST == enabled &&
+           $SDL_VIDEO_DRIVER == wayland && $SDL_VIDEODRIVER == wayland ]]
+    ' demo || fail 'Profile execution failed'
+    echo '[PASS] Profile directory, environment and SDL'
+    result=$("${isolated[@]}" --no-profile /usr/bin/printenv VK_INSTANCE_LAYERS)
+    [[ $result == VK_LAYER_GE_wayland_steam_overlay_front_64:VK_LAYER_GE_steam_overlay_component_64:VK_LAYER_GE_wayland_steam_overlay_back_64:OTHER ]] ||
+        fail 'Vulkan layer order or deduplication failed'
+    echo '[PASS] Vulkan layer order and preservation'
+    echo 'invalid=1' > "$tmp/.config/swell/123.conf"
+    if "${isolated[@]}" --dry-run true >/dev/null 2>&1; then fail 'Invalid profile accepted'; fi
+    "${isolated[@]}" --no-profile /bin/true || fail 'Profile bypass failed'
+    echo '[PASS] Invalid profile rejection and bypass'
+    echo 'Wrapper checks passed. Use swell --doctor for system checks and test the overlay in a game.'
+)
+
+completion() {
+    local all='--help --version --completion --self-test --sdl --debug --no-profile --dry-run --doctor --check --identify --create-profile --diagnose --diagnose-app --bridge-info --check-updates --adopt-bridge --update-bridge --rollback-bridge --remove-bridge'
+    case $1 in
+        fish)
+            cat <<'FISH'
+function __swell_can_offer
+    set -l words (commandline -opc)
+    set -l option $argv[1]
+    contains -- "$option" $words; and return 1
+    if test (count $words) -eq 1
+        contains -- root $argv[2..-1]
+        return $status
+    end
+    if contains -- "$words[2]" --debug --dry-run --no-profile --sdl
+        for arg in $words[2..-1]
+            contains -- "$arg" --debug --dry-run --no-profile --sdl; or return 1
+        end
+        contains -- launch $argv[2..-1]
+        return $status
+    end
+    test "$words[-1]" = --app; and return 1
+    contains -- "$words[2]" $argv[2..-1]
+end
+function __swell_wants_shell
+    set -l words (commandline -opc)
+    test (count $words) -eq 2; and test "$words[2]" = --completion
+end
+complete -c swell -f
+FISH
+            local opt contexts
+            for opt in $all --upstream --verbose --report --app --yes; do
+                case $opt in
+                    --app|--report) contexts='--doctor' ;;
+                    --verbose) contexts='--doctor --update-bridge' ;;
+                    --upstream) contexts='--update-bridge --check-updates' ;;
+                    --yes) contexts='--remove-bridge' ;;
+                    --dry-run) contexts='root launch --adopt-bridge --rollback-bridge --update-bridge --remove-bridge' ;;
+                    --debug|--no-profile|--sdl) contexts='root launch' ;;
+                    *) contexts=root ;;
+                esac
+                printf "complete -c swell -l %s -n '__swell_can_offer %s %s'\n" "${opt#--}" "$opt" "$contexts"
+            done
+            echo "complete -c swell -n '__swell_wants_shell' -a 'fish bash zsh'"
+            ;;
+        bash|zsh)
+            if [[ $1 == zsh ]]; then
+                printf '%s\n' '_swell() {' '    set -- "${words[@]:1:$((CURRENT-2))}"'
+            else
+                printf '%s\n' '_swell() {' '    COMPREPLY=(); set -- "${COMP_WORDS[@]:1:COMP_CWORD-1}"'
+            fi
+            printf "    local choices='%s' arg\n" "$all"
+            cat <<'SHELL'
+    if (( $# )); then
+        case "$1" in
+            --doctor) choices='--app --report --verbose' ;;
+            --completion) (( $# == 1 )) || return 0; choices='fish bash zsh' ;;
+            --check-updates) choices='--upstream' ;;
+            --update-bridge) choices='--upstream --verbose --dry-run' ;;
+            --adopt-bridge|--rollback-bridge) choices='--dry-run' ;;
+            --remove-bridge) choices='--dry-run --yes' ;;
+            --debug|--dry-run|--no-profile|--sdl)
+                choices='--debug --dry-run --no-profile --sdl'
+                for arg in "$@"; do
+                    case $arg in --debug|--dry-run|--no-profile|--sdl) ;; *) return 0 ;; esac
+                done ;;
+            *) return 0 ;;
+        esac
+        for arg in "$@"; do
+            case $arg in --*) choices=" $choices "; choices=${choices//" $arg "/ } ;; esac
+        done
+    fi
+SHELL
+            if [[ $1 == zsh ]]; then
+                cat <<'ZSH'
+    [[ $words[CURRENT-1] != --app ]] && compadd -- ${=choices}
+}
+compdef _swell swell
+ZSH
+            else
+                cat <<'BASH'
+    [[ ${COMP_WORDS[COMP_CWORD-1]} != --app ]] || return 0
+    mapfile -t COMPREPLY < <(compgen -W "$choices" -- "${COMP_WORDS[COMP_CWORD]}")
+}
+complete -F _swell swell
+BASH
+            fi ;;
+        *) fail 'Choose fish, bash or zsh' ;;
+    esac
 }
 # Keep lookup and launch selection consistent. Ignore helpers without a usable ID.
 process_info() {
@@ -172,7 +318,9 @@ while (( $# )); do
             if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/doctor.py"; fi
             [[ -f $helper ]] || fail 'Missing doctor helper. Run bash install.sh again.'
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
-        --version) echo "SWeLL 0.5.1"; exit ;;
+        --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
+        --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
+        --version) echo "SWeLL 0.5.2"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

@@ -1,5 +1,17 @@
 # Compatibility notes
 
+## Distribution builds
+
+| Environment | Evidence | Remaining checks |
+| --- | --- | --- |
+| CachyOS | Local installation, update, rollback and gameplay on one desktop | Wider hardware coverage |
+| Debian 13, Ubuntu 24.04, Fedora 43, openSUSE Tumbleweed | v0.5.0 container builds passed using a placeholder Steam library | Live Steam, overlay and controller focus |
+| Arch Linux, openSUSE Leap | Installer package mappings | Fresh distro builds and gameplay |
+
+Containers test package resolution and compilation. They do not exercise the desktop session or the interactive package transaction. Flatpak Steam and 32-bit bridge installation are outside current installer support.
+
+## Game observations
+
 These are observations from one CachyOS desktop with KDE Plasma on Wayland, AMD RADV and native Steam. They cover earlier builds of this wrapper. Retest before marking a release verified.
 
 | Game | Setup | Observed result |
@@ -19,4 +31,4 @@ Use [the example](../examples/renut.conf) with your shortcut's own ID. Direct la
 
 ## Coverage gaps
 
-Testing is still needed on NVIDIA, other desktops, Flatpak Steam, and additional native Vulkan titles. The wrapper requests the 64-bit components only.
+Testing is still needed on NVIDIA, other desktops and additional native Vulkan titles. The wrapper requests the 64-bit components only.

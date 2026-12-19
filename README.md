@@ -1,6 +1,6 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.5.1
+**Steam Wayland Layer Loader** · 0.5.2
 
 SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
 
@@ -9,9 +9,9 @@ SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests 
 Download the matching `.tar.gz` and `.tar.gz.sha256` release assets into one folder. From that folder, verify the archive before extracting it.
 
 ```sh
-sha256sum --check swell-0.5.1.tar.gz.sha256 &&
-    tar -xzf swell-0.5.1.tar.gz &&
-    cd swell-0.5.1
+sha256sum --check swell-0.5.2.tar.gz.sha256 &&
+    tar -xzf swell-0.5.2.tar.gz &&
+    cd swell-0.5.2
 ```
 
 If you cloned the repository, start from its root instead.
@@ -31,9 +31,23 @@ No profile is required for the common case. The game must already support Waylan
 | See the setups tested so far | [Compatibility notes](docs/compatibility.md) |
 | Adopt, update or restore a bridge | [Bridge management](docs/installation.md#bridge-management) |
 | Diagnose a missing overlay | [Troubleshooting](docs/troubleshooting.md) |
-| Run tests or share a result | [Contributing](CONTRIBUTING.md) |
+| Contribute or share a result | [Contributing](CONTRIBUTING.md) |
+
+## Shell completions
+
+Run the line for your shell after installation. For persistent completions, put the same line in the indicated startup file. Skip this step if you only use SWeLL through Steam. The installer leaves shell configuration untouched.
+
+| Shell | Command | Startup file |
+| --- | --- | --- |
+| Fish | `swell --completion fish \| source` | `~/.config/fish/config.fish` |
+| Bash | `source <(swell --completion bash)` | `~/.bashrc` |
+| Zsh | `source <(swell --completion zsh)` | `~/.zshrc` after `compinit` |
+
+Ensure `swell` is on your shell's PATH first. For Zsh without completion initialization, run `autoload -Uz compinit && compinit` once per session before sourcing. Try typing `swell --doctor --` and pressing Tab. Remove the startup line when uninstalling.
 
 ## Check your setup
+
+Start with `swell --help` and `swell --self-test`. The self-test runs the wrapper against a temporary profile and simple system commands. It leaves your games, profiles and bridge alone. It cannot confirm overlay visibility.
 
 Run `swell --doctor` for a local check. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor needs Python 3.10+. Launching games still uses Bash.
 

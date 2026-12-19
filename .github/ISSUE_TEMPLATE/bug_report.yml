@@ -19,3 +19,16 @@ body:
     attributes:
       label: Redacted diagnostics
       description: Paste reviewed output from swell --doctor --report. Omit personal paths, account IDs, secrets and full logs.
+  - type: dropdown
+    id: self_test
+    attributes:
+      label: Result of swell --self-test
+      options:
+        - Not run or unavailable
+        - Passed
+        - Failed
+  - type: textarea
+    id: regression
+    attributes:
+      label: Last working version and recent changes
+      description: Include the installed bridge revision if known. Omit account details and private paths.

@@ -81,10 +81,19 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.5.1' ]]
+[[ $("$w" --version) == 'SWeLL 0.5.2' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
+"$w" --help >"$root/help"
+for option in --self-test --completion --doctor --bridge-info --remove-bridge --create-profile; do
+    grep -Fq -- "$option" "$root/help"
+done
+if "$w" --completion bad || "$w" --self-test unexpected; then exit 1; fi
+before=$(sha256sum "$HOME/.config/swell/123.conf")
+env SteamAppId=123 XDG_CONFIG_HOME="$HOME/.config" "$w" --self-test
+[[ $before == "$(sha256sum "$HOME/.config/swell/123.conf")" ]]
+echo '[PASS] Installed self-test and grouped help' >&3
 "$w" --doctor --help | grep -q -- --report
 "$w" --bridge-info | grep -F "Installation: absent"
 "$w" --check-updates | grep -F "Recommended revision"
@@ -103,6 +112,7 @@ python3 -B tests/packages.py
 echo "[PASS] Distribution detection, package queries and build output" >&3
 python3 -B tests/doctor.py
 echo '[PASS] Doctor and report privacy' >&3
+bash tests/shells.sh >&3
 python3 -B tests/package.py
 echo '[PASS] Release archive, version checks and isolated installation' >&3
 echo 'Tests passed' >&3

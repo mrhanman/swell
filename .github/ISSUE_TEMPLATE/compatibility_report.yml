@@ -21,3 +21,29 @@ body:
       description: Compare Shift+Tab, Steam button and layout activation. Redact private details.
     validations:
       required: true
+  - type: dropdown
+    id: overlay
+    attributes:
+      label: Overlay during gameplay with SWeLL
+      options:
+        - Untested
+        - Opens with both keyboard and controller
+        - Opens with keyboard only
+        - Opens with controller only
+        - Does not open
+    validations:
+      required: true
+  - type: dropdown
+    id: layout
+    attributes:
+      label: Steam Input switches to the game layout
+      options:
+        - Untested
+        - Works
+        - Remains in desktop mode
+        - Intermittent
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Launcher behavior or workaround
+      description: Mention whether a direct launch differs. Remove usernames, private paths, tokens and shortcut IDs.

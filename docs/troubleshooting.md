@@ -1,6 +1,8 @@
 # Troubleshooting
 
-First try the game without SWeLL. Check that Steam still shows Stop, the game uses Vulkan and Wayland, the overlay is enabled in both settings pages, and Steam Input has a gamepad layout.
+Start with `swell --self-test` to exercise argument handling, profile isolation, SDL variables and Vulkan layer ordering. If that fails, reinstall the wrapper with `bash install.sh` from the extracted distribution and retry. A passing self-test still leaves system and game behavior to check.
+
+Try the game without SWeLL. Check that Steam still shows Stop, the game uses Vulkan and Wayland, the overlay is enabled in both settings pages, and Steam Input has a gamepad layout.
 
 1. Run `swell --check` to check five default file paths. This cannot verify runtime loading.
 2. Run `swell --identify` during gameplay. Use `swell --diagnose-app APPID` for a one-time snapshot of related processes or `swell --diagnose PID` for one process. Helpers can share the same ID. Children that lost the ID will be absent.
