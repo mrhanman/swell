@@ -2,17 +2,29 @@
 
 **Steam Wayland Layer Loader** · 0.6.0-beta.2
 
-SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
+[![Public beta](https://img.shields.io/badge/release-v0.6.0--beta.2-007d83)](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
+[![Linux wrapper tests](https://github.com/mrhanman/swell/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/mrhanman/swell/actions/workflows/test.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-2463a1)](LICENSE)
+![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-34475e)
+[![Beta 2 archive downloads](https://img.shields.io/github/downloads/mrhanman/swell/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz)](https://github.com/mrhanman/swell/releases)
+
+If Shift+Tab does nothing or your controller stays in Desktop mode, SWeLL can help restore the Steam Overlay and Steam Input layouts in 64-bit Vulkan games on Wayland.
+
+**[Download SWeLL 0.6.0-beta.2 for Linux](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz)** · [SHA-256 checksum](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz.sha256) · [Release notes](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
+
+Save both files in the same folder, then [verify the download](#verify-a-download). If the overlay and controller layout already work, keep your current setup.
 
 ## Beta scope
 
-Start with native Steam on x86-64 Linux, a Wayland session with XWayland available, and one 64-bit Vulkan game. The game can stay on Wayland while the bridge uses an X11 proxy for input. Try the game without SWeLL first. If both the overlay and your controller layout already work, keep that setup.
+Use native Steam on x86-64 Linux in a Wayland session with XWayland available. SWeLL is a Bash wrapper that loads the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) with Steam's overlay between its two Vulkan layers. The game stays on Wayland while the bridge uses an X11 proxy for input.
+
+Beta 2 restored the overlay and Steam Controller layouts in WhiteRecomp, reNut and Crimson Desert on one CachyOS desktop with KDE Plasma and AMD RADV.
 
 The installer builds the bridge from separately downloaded sources. It leaves Valve's libraries in place. See [compatibility notes](docs/compatibility.md) for known launcher limitations and tested configurations.
 
 ## Verify a download
 
-Download the matching `.tar.gz` and `.tar.gz.sha256` release assets into one folder. From that folder, verify the archive before extracting it.
+Run these commands from the download folder.
 
 ```sh
 sha256sum --check swell-0.6.0-beta.2.tar.gz.sha256 &&
