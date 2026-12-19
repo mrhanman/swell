@@ -1,0 +1,83 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+root=$(mktemp -d)
+pid=''
+trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$root"' EXIT
+export HOME="$root" SteamAppId=1234567890 SteamGameId=12345
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME VK_LAYER_PATH STEAM_ROOT
+export VK_ADD_LAYER_PATH=/example
+bash install.sh
+w=$HOME/.local/bin/swell
+mkdir -p "$HOME/Test Folder"
+(cd "$HOME/Test Folder" && exec sleep 60) &
+pid=$!
+"$w" --identify | grep -F "$SteamAppId.conf"
+"$w" --create-profile "$pid"
+file=$HOME/.config/swell/$SteamAppId.conf
+grep -Fx '# cwd=~/Test Folder' "$file"
+grep -Fx "# exec=$(readlink /proc/$pid/exe)" "$file"
+"$w" --diagnose-app "$SteamAppId" | grep -F "PID $pid sleep"
+"$w" --diagnose "$pid"
+"$w" --dry-run echo original | grep 'Command: echo original'
+mkdir -p "$HOME/Game Folder" "$HOME/.local/share/vulkan/explicit_layer.d"
+cat >"$file" <<'PROFILE'
+cwd=~/Game Folder
+env.XDG_DATA_HOME=$HOME/data
+exec=./demo
+args=--fullscreen
+PROFILE
+cat >"$HOME/Game Folder/demo" <<'APP'
+#!/bin/bash
+set -eu
+[[ $PWD == "$HOME/Game Folder" && $XDG_DATA_HOME == "$HOME/data" ]]
+[[ $VK_ADD_LAYER_PATH == "$HOME/.local/share/vulkan/explicit_layer.d:/example" ]]
+[[ $# == 1 && $1 == --fullscreen ]]
+APP
+chmod +x "$HOME/Game Folder/demo"
+if "$w" --create-profile "$pid" 2>/dev/null; then exit 1; fi
+bash install.sh
+"$w" --dry-run ignored | grep 'Command: ./demo --fullscreen'
+"$w" ignored
+"$w" --no-profile true
+printf '%s\n' 'args=a b' 'args=$(echo bad)' 'args=' > "$file"
+[[ $("$w" printf '<%s>' first) == '<first><a b><$(echo bad)><>' ]]
+mkdir -p "$HOME/.local/share/Steam/steamrt64" "$HOME/.local/share/com.quiverlauncher.app/apps/FINALFANTASYXIII-WhiteRecomp"
+touch "$HOME/.local/share/Steam/steamrt64/gameoverlayrenderer.so"
+cp /bin/true "$HOME/.local/share/com.quiverlauncher.app/apps/FINALFANTASYXIII-WhiteRecomp/WhiteRecompLauncher_linux"
+cp examples/whiterecomp.conf "$HOME/.config/swell/292120.conf"
+SteamAppId=292120 "$w" --dry-run | grep 'Command: ./WhiteRecompLauncher_linux'
+printf 'cwd=%s\n' "$w" > "$file"
+if "$w" --dry-run true 2>"$root/error"; then exit 1; fi
+grep -F "Did you mean cwd=$HOME/.local/bin?" "$root/error"
+printf '%s\n' 'env.XDG_DATA_HOME=$HOME/data' 'args=--fullscreen' > "$file"
+(cd "$HOME/Game Folder" && "$w" ./demo)
+mkdir -p "$root/previous"
+cp swell "$root/previous/launcher"
+ln -sf "$root/previous/launcher" "$w"
+printf 'args=old\n' > "$root/previous/$SteamAppId.conf"
+printf 'args=imported\n' > "$root/previous/123.conf"
+bash install.sh --import "$root/previous"
+[[ ! -L $w && -x $w ]]
+cmp "$HOME/.config/swell/123.conf" "$root/previous/123.conf"
+grep -Fx 'args=--fullscreen' "$file"
+"$w" --version
+"$w" --debug true
+test -s "$HOME/.cache/swell-$SteamAppId.log"
+
+unset SteamAppId SteamGameId
+front=VK_LAYER_GE_wayland_steam_overlay_front_64
+mid=VK_LAYER_GE_steam_overlay_component_64
+back=VK_LAYER_GE_wayland_steam_overlay_back_64
+actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
+[[ $actual == "$front:$mid:$back:OTHER" ]]
+[[ $("$w" --version) == 'SWeLL 0.1.0' ]]
+[[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
+[[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
+if "$w" --diagnose invalid; then exit 1; fi
+bash uninstall.sh
+[[ ! -e $w && -s $file ]]
+printf 'unrelated\n' > "$w"
+if bash install.sh || bash uninstall.sh; then exit 1; fi
+grep -qx unrelated "$w"
+echo 'Tests passed'

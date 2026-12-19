@@ -1,0 +1,273 @@
+#!/bin/bash
+# Per-game wrapper for the nanomatters standalone 64-bit Vulkan bridge.
+set -eu
+fail() { printf 'swell: %s\n' "$*" >&2; exit 1; }
+usage() {
+    echo 'SWeLL - Steam Wayland Layer Loader'
+    echo 'Usage: swell [--sdl] [--debug] [--no-profile] [--dry-run] [--] command [args...]'
+    echo '       swell --version | --check | --diagnose PID | --diagnose-app APPID'
+    echo '       swell --identify | --create-profile PID'
+}
+# Keep lookup and launch selection consistent. Ignore helpers without a usable ID.
+process_info() {
+    local base=/proc/$1 key app='' game=''
+    [[ $1 =~ ^[1-9][0-9]*$ && -O $base && -r $base/environ ]] || return 1
+    while IFS= read -r -d '' key; do
+        case $key in
+            SteamAppId=*) app=${key#*=} ;;
+            SteamGameId=*) game=${key#*=} ;;
+        esac
+    done < "$base/environ" || return 1
+    selected=${app:-$game}
+    [[ $selected =~ ^[1-9][0-9]*$ ]] || return 1
+    executable=$(readlink "$base/exe") || return 1
+}
+candidate_pids() {
+    # Batch grep to avoid argv limits. Recheck ownership and exact ID in process_info.
+    local pattern='^Steam(App|Game)Id=[1-9][0-9]*$'
+    if [[ -n ${1:-} ]]; then pattern="^Steam(App|Game)Id=$1$"; fi
+    printf '%s\0' /proc/[0-9]*/environ |
+        LC_ALL=C xargs -0 -r grep -azlE -- "$pattern" 2>/dev/null || :
+}
+identify() {
+    local base pid selected executable found=0
+    printf 'PID\tPROFILE\tEXECUTABLE\n'
+    while IFS= read -r base; do
+        base=${base%/environ}
+        pid=${base##*/}
+        [[ $pid != "$$" ]] || continue
+        if process_info "$pid" 2>/dev/null; then
+            printf '%s\t%s.conf\t%q\n' "$pid" "$selected" "$executable"
+            found=1
+        fi
+    done < <(candidate_pids)
+    if (( !found )); then echo 'No readable Steam game IDs. Start the game through Steam first.' >&2; fi
+}
+suggest_path() {
+    local key=$1 target=$2
+    case $target in
+        ''|*/.mount_*|*' (deleted)'|*$'\n'*|*$'\r'*|/memfd:*|/proc/*) return 0 ;;
+        "$HOME"/*) target="~/${target#"$HOME"/}" ;;
+    esac
+    printf '# %s=%s\n' "$key" "$target"
+}
+diagnose_app() {
+    local base pid selected executable found=0
+    [[ $1 =~ ^[1-9][0-9]*$ ]] || fail 'Supply a numeric Steam App ID'
+    while IFS= read -r base; do
+        base=${base%/environ}
+        pid=${base##*/}
+        [[ $pid != "$$" ]] || continue
+        if process_info "$pid" 2>/dev/null && [[ $selected == "$1" ]]; then
+            (diagnose "$pid" brief) 2>/dev/null || continue
+            found=1
+        fi
+    done < <(candidate_pids "$1")
+    (( found )) || fail 'No readable matching process. Check --identify while the game is running.'
+}
+create_profile() {
+    local selected executable file
+    process_info "$1" || fail "No readable Steam ID for PID $1. Launch through Steam and check --identify."
+    file="$dir/$selected.conf"
+    (
+        umask 077
+        mkdir -p -- "$dir" || exit 1
+        set -C
+        [[ ! -e $file && ! -L $file ]] || exit 1
+        {
+            printf '%s\n' "# Steam profile $selected" '# Detected paths are optional. Keep commented to use Steam defaults.'
+            suggest_path cwd "$(readlink "/proc/$1/cwd" || true)"
+            suggest_path exec "$executable"
+            printf '%s\n' '# args=--fullscreen' '# env.NAME=value' '# sdl=wayland'
+        } > "$file"
+    ) || fail "Cannot create $file. Existing profiles are never overwritten."
+    printf 'Created %s\n' "$file"
+}
+diagnose() {
+    local pid=$1 entry preload=no renderer=no front=no back=no steam=no
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || fail 'Supply a numeric game PID'
+    local base=/proc/$pid
+    [[ -r $base/environ && -r $base/maps ]] || fail "Cannot read PID $pid"
+    local layerenv=absent vk=no wayland=no x11=no request=no added=no override=no exe
+    exe=$(readlink "$base/exe") || fail "Process exited"
+    if [[ ${2:-} != brief ]]; then printf 'PID %s executable: %q\n' "$pid" "$exe"; fi
+    while IFS= read -r -d '' entry; do
+        case $entry in
+            VK_INSTANCE_LAYERS=*VK_LAYER_GE_wayland_steam_overlay_front_64*) request=yes; layerenv=front ;;
+            VK_INSTANCE_LAYERS=) layerenv=empty ;;
+            VK_INSTANCE_LAYERS=*) layerenv=other ;;
+            VK_ADD_LAYER_PATH=?*) added=yes ;;
+            VK_LAYER_PATH=?*) override=yes ;;
+            SteamAppId=*|SteamGameId=*) [[ ${2:-} == brief ]] || printf '%s\n' "$entry" ;;
+            LD_PRELOAD=*gameoverlayrenderer.so*) preload=yes ;;
+        esac
+    done < "$base/environ"
+    # Bash read can make a syscall per byte on procfs. Stream the maps once.
+    local summary
+    summary=$(LC_ALL=C awk '
+        function yn(x) { return x ? "yes" : "no" }
+        /\/libvulkan[.]so/ {v=1}
+        /\/libwayland-client[.]so/ {w=1}
+        /\/libX11[.]so/ {x=1}
+        /\/gameoverlayrenderer[.]so/ {r=1}
+        /\/steamoverlayvulkanlayer[.]so/ {s=1}
+        /\/libVkLayer_GE_Wayland_SteamOverlay_Front[.]so/ {f=1}
+        /\/libVkLayer_GE_Wayland_SteamOverlay_Back[.]so/ {b=1}
+        END {print yn(v),yn(w),yn(x),yn(r),yn(s),yn(f),yn(b)}
+    ' "$base/maps") || fail "Cannot read maps for PID $pid"
+    read -r vk wayland x11 renderer steam front back <<< "$summary"
+    local parent
+    parent=$(awk '/^PPid:/ {print $2; exit}' "$base/status") || fail 'Process exited'
+    [[ -d $base ]] || fail 'Process exited during inspection'
+    printf 'PID %s %q | Vulkan=%s WaylandLib=%s X11Lib=%s | preload=%s renderer=%s | requested=%s addPath=%s overridePath=%s | front=%s steam=%s back=%s | PPID=%s layerEnv=%s\n' "$pid" "${exe##*/}" "$vk" "$wayland" "$x11" "$preload" "$renderer" "$request" "$added" "$override" "$front" "$steam" "$back" "$parent" "$layerenv"
+    if [[ ${2:-} == brief ]]; then return 0; fi
+    printf 'Steam renderer in initial LD_PRELOAD: %s\nSteam renderer mapped: %s\nGE front: %s | Steam Vulkan: %s | GE back: %s\n' "$preload" "$renderer" "$front" "$steam" "$back"
+    if [[ $renderer == no && $preload == no ]]; then
+        echo 'Renderer absent. Check the Steam overlay setting and whether the launcher dropped LD_PRELOAD.'
+    elif [[ $renderer == no ]]; then
+        echo 'Renderer requested but not mapped. Check loader errors and library visibility.'
+    fi
+}
+check_files() {
+    local data=${XDG_DATA_HOME:-$HOME/.local/share} file status=0
+    # Check the default per-user install. Runtime discovery is handled by Vulkan.
+    for file in "$data/vulkan/explicit_layer.d"/VkLayer_GE_{wayland_steam_overlay_front,steam_overlay_component,wayland_steam_overlay_back}_64.json \
+                "$HOME/.local/lib/steam-overlay-wayland"/libVkLayer_GE_Wayland_SteamOverlay_{Front,Back}.so; do
+        if [[ -r "$file" ]]; then printf 'OK       %s\n' "$file"
+        else printf 'Missing  %s\n' "$file"; status=1; fi
+    done
+    return "$status"
+}
+id=${SteamAppId:-${SteamGameId:-}}
+[[ $id =~ ^[0-9]+$ ]] || id=unknown
+dir=${XDG_CONFIG_HOME:-$HOME/.config}/swell
+debug=0 dry=0 profiles=1 sdl=0
+while (( $# )); do
+    case $1 in
+        --version) echo "SWeLL 0.1.0"; exit ;;
+        --help|-h) usage; exit 0 ;;
+        --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
+        --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;
+        --diagnose-app) [[ $# == 2 ]] || fail 'Usage: swell --diagnose-app APPID'; diagnose_app "$2"; exit ;;
+        --diagnose) [[ $# == 2 ]] || fail 'Usage: swell --diagnose PID'; diagnose "$2"; exit ;;
+        --check) check_files; exit ;;
+        --sdl) sdl=1 ;;
+        --debug) debug=1 ;;
+        --dry-run) dry=1 ;;
+        --no-profile) profiles=0 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+    shift
+done
+profile=none
+work='' program=''
+changes=()
+extra_args=()
+# Profiles are data. Expand only the documented leading path tokens.
+expand_path() {
+    case $1 in
+        '~'|'$HOME') value="$HOME" ;;
+        '~/'*|'$HOME/'*) value="$HOME/${1#*/}" ;;
+        '$DATA/'*) value="${XDG_DATA_HOME:-$HOME/.local/share}/${1#*/}" ;;
+        '$STEAM/'*) value="${STEAM_ROOT:-$HOME/.local/share/Steam}/${1#*/}" ;;
+        *) value=$1 ;;
+    esac
+}
+if (( profiles )) && [[ $id != unknown && -f "$dir/$id.conf" ]]; then
+    profile="$dir/$id.conf"
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        case $line in
+            ''|'#'*) continue ;;
+            sdl=wayland) sdl=1 ;;
+            cwd=?*) expand_path "${line#*=}"; work=$value ;;
+            args=*) extra_args+=("${line#*=}") ;;
+            exec=?*) expand_path "${line#*=}"; program=$value ;;
+            env.*=*)
+                name=${line%%=*}; name=${name#env.}
+                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || fail "Invalid key in $profile"
+                expand_path "${line#*=}"
+                if [[ $name == LD_PRELOAD && $value == /* && $value != *:* ]]; then
+                    [[ $value != *" "* ]] || fail "LD_PRELOAD requires a path without spaces. Use a symlink and set STEAM_ROOT."
+                    [[ -r $value ]] || fail "Missing preload library: $value"
+                fi
+                changes+=("$name=$value") ;;
+            unset=*)
+                name=${line#*=}
+                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || fail "Invalid unset in $profile"
+                changes+=("$name") ;;
+            *) fail "Unknown setting in $profile: ${line%%=*}" ;;
+        esac
+    done < "$profile"
+fi
+if (( debug && !dry )); then
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}
+    mkdir -p "$cache"
+    exec >"$cache/swell-$id.log" 2>&1
+    export VK_LOADER_DEBUG=layer,error,warn GE_WAYLAND_STEAM_OVERLAY_DEBUG=1
+fi
+if (( dry || debug )); then
+    printf 'AppID: %s\nProfile: %s\nDirectory: %s\n' "$id" "$profile" "${work:-$PWD}"
+fi
+if [[ -n $work ]]; then
+    if [[ -f $work ]]; then
+        fail "cwd points to a file. Did you mean cwd=$(dirname -- "$work")? You can also omit cwd to use Steam's Start In."
+    fi
+    [[ -d $work ]] || fail "Working directory does not exist or is inaccessible: $work"
+    CDPATH='' cd -- "$work" || fail "Cannot enter $work"
+fi
+if [[ -n $program ]]; then
+    [[ -f $program && -x $program ]] || fail "Missing or non-executable launcher: $program"
+    set -- "$program"
+fi
+if (( $# == 0 )); then usage >&2; exit 2; fi
+set -- "$@" "${extra_args[@]}"
+if (( sdl )); then export SDL_VIDEODRIVER=wayland SDL_VIDEO_DRIVER=wayland; fi
+front=VK_LAYER_GE_wayland_steam_overlay_front_64
+middle=VK_LAYER_GE_steam_overlay_component_64
+back=VK_LAYER_GE_wayland_steam_overlay_back_64
+# Preserve unrelated explicit layers and keep the bridge components contiguous.
+layers="$front:$middle:$back"
+IFS=: read -ra previous <<< "${VK_INSTANCE_LAYERS:-}"
+for layer in "${previous[@]}"; do
+    case "$layer" in
+        ""|"$front"|"$middle"|"$back"|VK_LAYER_GE_wayland_steam_overlay_64|VK_LAYER_VALVE_steam_overlay_64) ;;
+        *) layers+=":$layer" ;;
+    esac
+done
+export VK_INSTANCE_LAYERS="$layers"
+export DISABLE_VK_LAYER_VALVE_steam_overlay_1=1
+export WINE_WAYLAND_STEAM_OVERLAY_LAYER=1
+if (( debug && !dry )); then
+    printf 'GameID: %s\nExecutable: %s\nLayers: %s\n' "${SteamGameId:-unknown}" "$1" "$layers"
+    check_files || echo 'Some default bridge files missing. Custom locations may still work.'
+fi
+if (( dry )); then
+    printf 'SDL Wayland requested: %s\nLayers: %s\nCommand:' "$sdl" "$layers"
+    printf ' %q' "$@"
+    printf '\n'
+    exit 0
+fi
+original_data=${XDG_DATA_HOME:-$HOME/.local/share}
+for entry in "${changes[@]}"; do
+    if [[ $entry == *=* ]]; then export "$entry"; else unset "$entry"; fi
+done
+# A game-specific data directory can hide the user's Vulkan manifests.
+manifest_dir=$original_data/vulkan/explicit_layer.d
+if [[ ${XDG_DATA_HOME:-$HOME/.local/share} != "$original_data" && -d $manifest_dir ]]; then
+    if [[ -n ${VK_LAYER_PATH:-} ]]; then
+        if (( debug )); then echo 'VK_LAYER_PATH overrides manifest discovery. Verify the bridge is visible.'; fi
+    elif [[ :${VK_ADD_LAYER_PATH:-}: != *":$manifest_dir:"* ]]; then
+        export VK_ADD_LAYER_PATH="$manifest_dir${VK_ADD_LAYER_PATH:+:$VK_ADD_LAYER_PATH}"
+    fi
+fi
+if (( debug )); then
+    if [[ ${LD_PRELOAD:-} == *gameoverlayrenderer.so* ]]; then
+        echo 'Steam renderer requested in LD_PRELOAD before launch. Verify the game with --diagnose PID.'
+    else
+        echo 'Steam renderer absent from LD_PRELOAD before launch.'
+    fi
+fi
+exec "$@"

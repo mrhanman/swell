@@ -1,1 +1,25 @@
-# swell
+# SWeLL
+
+**Steam Wayland Layer Loader** · 0.1.0 · Development build
+
+SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
+
+## Try it with one game
+
+1. Install the [64-bit bridge and SWeLL](docs/installation.md). If the bridge is already installed, run `bash install.sh` and then `swell --check`.
+2. In Steam, enable the overlay globally and in the game's properties. Save your current launch options.
+3. For a game with empty launch options, enter `swell %command%`. If you already have options, [keep your arguments](docs/configuration.md).
+4. During gameplay, try Shift+Tab and the controller's Steam button. Check that your game layout activates. Remove the wrapper from Launch Options to undo the change.
+
+No profile is required for the common case. The game must already support Wayland and Vulkan. SWeLL does not install a compositor, replace Steam, or supply Valve's libraries.
+
+| I want to… | Start here |
+| --- | --- |
+| Find a shortcut ID or change the launch command | [Profiles and arguments](docs/configuration.md) |
+| See the setups tested so far | [Compatibility notes](docs/compatibility.md) |
+| Diagnose a missing overlay | [Troubleshooting](docs/troubleshooting.md) |
+| Run tests or share a result | [Contributing](CONTRIBUTING.md) |
+
+## Credits and licensing
+
+SWeLL uses the separately installed [nanomatters bridge](https://github.com/nanomatters/ge-steam-overlay-wayland), a fork of [DekoDX's project](https://github.com/DekoDX/ge-steam-overlay-wayland) derived from work in Proton-GE. See the [upstream license notice](https://github.com/nanomatters/ge-steam-overlay-wayland/blob/main/LICENSE). This repository contains no bridge or Steam binaries. SWeLL is an independent project. Its distribution license is pending.

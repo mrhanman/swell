@@ -1,0 +1,11 @@
+*.log
+*.bak
+*.backup.*
+*.swp
+*.tar.gz
+*.conf
+!examples/*.conf
+.env
+.env.*
+.vscode/
+.idea/
