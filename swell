@@ -144,7 +144,7 @@ dir=${XDG_CONFIG_HOME:-$HOME/.config}/swell
 debug=0 dry=0 profiles=1 sdl=0
 while (( $# )); do
     case $1 in
-        --version) echo "SWeLL 0.1.0"; exit ;;
+        --version) echo "SWeLL 0.2.0"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

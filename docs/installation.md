@@ -1,25 +1,47 @@
 # Installation
 
-Use a regular Linux user account. The tested setup uses the native Steam package, a Wayland session with XWayland available for the proxy, and a 64-bit Vulkan game. The scripts use Bash, GNU coreutils, grep, awk, xargs and Linux procfs.
+SWeLL targets native Steam and 64-bit Vulkan games on x86-64 Linux. The bridge uses XWayland for the input proxy. Start Steam at least once so its overlay files are available. Run the commands from the repository root as your regular user.
 
-## Bridge
+## Arch and CachyOS
 
-Follow the [upstream build instructions](https://github.com/nanomatters/ge-steam-overlay-wayland#build). The bridge must find the Steam Vulkan overlay library at build time. For the layout checked by SWeLL, install the two 64-bit bridge libraries under `~/.local/lib/steam-overlay-wayland/` and the three explicit manifests under `~/.local/share/vulkan/explicit_layer.d/`. A custom data home changes the manifest location. The installer manages only the wrapper.
+Run `bash install.sh --plan` first. This inspects files and build requirements without downloading, installing or writing profiles. The optional bridge setup requires Python 3.10 or newer. On a minimal system, install Python with `sudo pacman -S --needed python` first.
 
-## Wrapper
+| Command | What happens |
+| --- | --- |
+| `bash install.sh` | Install only the Bash wrapper. No Python, downloads or package manager required. |
+| `bash install.sh --with-bridge` | Reuse a verified bridge or build it using installed tools. |
+| `bash install.sh --install-deps` | Include bridge setup and offer to install missing Arch packages through pacman. |
+| `~/.local/bin/swell --check` | Check the five default paths after installation. |
 
-From the repository root, run
+Only the package transaction invokes sudo. Review pacman's prompt. The installer checks git, cmake, ninja, gcc, pkgconf, libx11, wayland and vulkan-icd-loader. It never refreshes the package database or runs a system upgrade. If a package is unavailable, resolve system package updates normally before retrying.
+
+For other distributions install Git, CMake, Ninja, a C++20 toolchain, pkg-config, the X11 and Wayland development packages, wayland-scanner and the Vulkan loader. Use `--with-bridge`. Diagnostics use awk, GNU grep, xargs and Linux procfs. Flatpak Steam and 32-bit setup are outside this installer’s scope.
+
+## What gets installed
+
+The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
+
+The bridge installer checks three manifests under `$XDG_DATA_HOME/vulkan/explicit_layer.d` (default data directory `~/.local/share`) and two libraries under `~/.local/lib/steam-overlay-wayland`. It checks layer names, referenced paths and x86-64 ELF headers, including Steam's layer. It cannot verify an overlay opens. If the files pass, it skips the package manager, network and build. Partial or inconsistent installations stop the installer. Inspect paths with `./swell --check` and back up conflicting files before repairing them. Do not delete working files to test installation.
+
+On a fresh setup, CMake builds in a temporary folder. Only the two bridge libraries and three explicit manifests are copied. The implicit meta-layer, Steam binaries and 32-bit components are not installed. An existing implicit layer is left alone. If copying fails, the installer attempts to remove only the files it created. System packages remain installed.
+
+## Sources and overrides
+
+Building executes third-party code as your user. The default bridge checkout follows [nanomatters/main](https://github.com/nanomatters/ge-steam-overlay-wayland) and can change. The build prints Git revisions. It uses the two header submodules recorded by [DXVK-NVAPI v0.9.3](https://github.com/jp7677/dxvk-nvapi/tree/v0.9.3/external). No DXVK-NVAPI runtime is installed.
+
+For reviewed local sources set all three paths below. They must contain CMakeLists.txt, vkroots.h and vulkan/vulkan.h respectively.
 
 ```sh
-bash install.sh
-~/.local/bin/swell --version
-~/.local/bin/swell --check
+env SWELL_BRIDGE_SOURCE=/path/to/bridge \
+    VKROOTS_INCLUDE_DIR=/path/to/vkroots \
+    VULKAN_HEADERS_INCLUDE_DIR=/path/to/Vulkan-Headers/include \
+    bash install.sh --with-bridge
 ```
 
-An existing recognized wrapper is backed up. Profiles in the existing SWeLL config directory stay in place. To copy numeric profiles from a trusted directory, run `bash install.sh --import /path/to/profiles`. Existing profiles win. The installer leaves the examples alone.
+Alternatively set SWELL_BRIDGE_REF to an upstream branch or tag. Supply both header overrides together. Set STEAM_ROOT for a nonstandard client directory or STEAM_OVERLAY_LIBRARY to the absolute path to the 64-bit steamoverlayvulkanlayer.so. This is distinct from gameoverlayrenderer.so.
 
-If Steam cannot find the command, use `"$HOME/.local/bin/swell" %command%`. Restart Steam after changing its environment.
+## Testing and removal
 
-## Remove
+Run `bash tests/test.sh` for offline tests. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
 
-Restore each game's previous launch options first. Run `bash uninstall.sh` from the checkout. Profiles, logs, backups and upstream components remain available.
+Restore the game's previous launch options before running `bash uninstall.sh`. It removes only the recognized wrapper. Profiles, backups, logs, packages and shared bridge components remain available.

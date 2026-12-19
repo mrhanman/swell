@@ -1,0 +1,32 @@
+name: Bridge build smoke test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Initialize matching Git object format
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then
+            git init --object-format=sha256
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          fi
+      - uses: actions/checkout@v6
+        with:
+          clean: false
+          persist-credentials: false
+      - name: Install build tools on the temporary runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ pkg-config libx11-dev libwayland-dev libwayland-bin libvulkan-dev
+      - name: Build into an isolated home with a placeholder Steam library
+        run: |
+          export HOME="$(mktemp -d)"
+          unset XDG_DATA_HOME XDG_CONFIG_HOME STEAM_ROOT
+          export STEAM_OVERLAY_LIBRARY="$HOME/steamoverlayvulkanlayer.so"
+          printf 'void placeholder(void) {}\n' | cc -shared -fPIC -x c - -o "$STEAM_OVERLAY_LIBRARY"
+          bash install.sh --with-bridge
+          "$HOME/.local/bin/swell" --check
+          bash install.sh --plan

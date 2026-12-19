@@ -1,12 +1,32 @@
 #!/bin/bash
 set -eu
 source_dir=''
-if (( $# )); then
-    if [[ $# != 2 || $1 != --import || ! -d $2 ]]; then
-        echo 'Usage: bash install.sh [--import PROFILE_DIRECTORY]' >&2
-        exit 2
+bridge=0 packages=0 plan=0
+while (( $# )); do
+    case $1 in
+        --import)
+            [[ $# -ge 2 && -d $2 ]] || { echo 'Expected profile directory after --import' >&2; exit 2; }
+            source_dir=$(realpath -- "$2"); shift ;;
+        --with-bridge) bridge=1 ;;
+        --install-deps) packages=1; bridge=1 ;;
+        --plan) plan=1; bridge=1 ;;
+        --help|-h)
+            echo 'Usage: bash install.sh [--import DIR] [--with-bridge] [--install-deps] [--plan]'
+            echo 'Default: install only SWeLL. --plan checks without writing. --install-deps includes the bridge.'
+            exit 0 ;;
+        *) echo "Unknown option: $1. Try --help." >&2; exit 2 ;;
+    esac
+    shift
+done
+if (( bridge )); then
+    if ! command -v python3 >/dev/null; then
+        echo 'Bridge setup needs Python 3. On Arch or CachyOS run sudo pacman -S --needed python' >&2
+        exit 1
     fi
-    source_dir=$(realpath -- "$2")
+    if (( plan )); then
+        python3 "$(dirname -- "$0")/scripts/bridge.py" --plan
+        exit
+    fi
 fi
 cd -- "$(dirname -- "$0")"
 bin="$HOME/.local/bin"
@@ -18,6 +38,13 @@ if [[ -e $target || -L $target ]]; then
         echo "Unrecognized existing command at $target. Installation stopped." >&2
         exit 1
     fi
+fi
+if (( bridge )); then
+    opts=()
+    if (( packages )); then opts+=(--install-deps); fi
+    python3 scripts/bridge.py "${opts[@]}"
+fi
+if [[ -e $target ]]; then
     old=$(mktemp "$bin/swell.backup.XXXXXX")
     cp -pL -- "$target" "$old"
     echo "Backup: $old"
