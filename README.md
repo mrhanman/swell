@@ -1,4 +1,4 @@
-# SWeLL
+# ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
 **Steam Wayland Layer Loader** · 0.1.0 · Development build
 
