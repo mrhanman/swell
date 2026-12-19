@@ -34,6 +34,13 @@ cfg="${XDG_CONFIG_HOME:-$HOME/.config}/swell"
 mkdir -p "$bin" "$cfg"
 target=$bin/swell
 helper="$HOME/.local/lib/swell/doctor.py"
+bridge_helper="${helper%/*}/bridge.py"
+if [[ -e $bridge_helper || -L $bridge_helper ]]; then
+    if [[ -L $bridge_helper || ! -f $bridge_helper ]] || ! head -n 1 "$bridge_helper" | grep -qF 'SWeLL bridge bootstrap'; then
+        echo "Refusing to replace unrelated file at $bridge_helper" >&2
+        exit 1
+    fi
+fi
 if [[ -e $helper || -L $helper ]]; then
     if [[ -L $helper || ! -f $helper ]] || ! head -n 1 "$helper" | grep -qF 'SWeLL doctor'; then
         echo "Refusing to replace unrelated file at $helper" >&2
@@ -72,9 +79,12 @@ fi
 mkdir -p "${helper%/*}"
 htmp=$(mktemp "${helper%/*}/.doctor.XXXXXX")
 tmp=$(mktemp "$bin/.swell.XXXXXX")
-trap 'rm -f -- "$tmp" "$htmp"' EXIT
+btmp=$(mktemp "${helper%/*}/.bridge.XXXXXX")
+trap 'rm -f -- "$tmp" "$htmp" "$btmp"' EXIT
 install -m755 swell "$tmp"
 install -m644 scripts/doctor.py "$htmp"
+install -m644 scripts/bridge.py "$btmp"
+mv -Tf -- "$btmp" "$bridge_helper"
 mv -Tf -- "$htmp" "$helper"
 mv -Tf -- "$tmp" "$target"
 echo "Installed $target"

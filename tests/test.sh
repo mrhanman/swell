@@ -81,12 +81,16 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.3.0' ]]
+[[ $("$w" --version) == 'SWeLL 0.4.0' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
 "$w" --doctor --help | grep -q -- --report
+"$w" --bridge-info | grep -F "Installation: absent"
+"$w" --check-updates | grep -F "Recommended revision"
+if "$w" --dry-run --remove-bridge --yes; then exit 1; fi
 bash uninstall.sh
+[[ ! -e $HOME/.local/lib/swell/bridge.py ]]
 [[ ! -e $HOME/.local/lib/swell/doctor.py ]]
 [[ ! -e $w && -s $file ]]
 printf 'unrelated\n' > "$w"
@@ -94,7 +98,7 @@ if bash install.sh || bash uninstall.sh; then exit 1; fi
 grep -qx unrelated "$w"
 echo '[PASS] Wrapper, installation and profiles' >&3
 python3 -B tests/bridge.py
-echo '[PASS] Bridge installer and pinned revisions' >&3
+echo '[PASS] Bridge installer, pinned revisions and lifecycle' >&3
 python3 -B tests/doctor.py
 echo '[PASS] Doctor and report privacy' >&3
 echo 'Tests passed' >&3

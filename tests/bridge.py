@@ -100,7 +100,7 @@ class Installer(unittest.TestCase):
             build.mkdir()
             (build / b.RECEIPT).write_text('{"bridge":"local"}')
             b.build(self.overlay, self.files, build)
-        self.assertEqual(json.loads((self.files[0].parent / b.RECEIPT).read_text()), {"bridge":"local"})
+        self.assertEqual(json.loads((self.files[0].parent / b.RECEIPT).read_text())["bridge"], "local")
         b.verify(self.files)
         assert not (self.root / "game data/vulkan/implicit_layer.d").exists()
 
@@ -132,6 +132,127 @@ class Installer(unittest.TestCase):
         for name in ("SWELL_BRIDGE_SOURCE", "VKROOTS_INCLUDE_DIR", "VULKAN_HEADERS_INCLUDE_DIR"):
             os.environ[name] = str(src)
         self.assertEqual(b.sources(self.root), (src, src, src))
+
+
+    def test_adopt_and_protect(self):
+        b.publish(self.files, self.stage)
+        receipt = self.files[0].parent / b.RECEIPT
+        original = [(f.stat().st_ino, f.stat().st_mtime_ns, f.read_bytes()) for f in self.files]
+        for action in ("--update-bridge", "--remove-bridge", "--rollback-bridge"):
+            with self.assertRaisesRegex(ValueError, "Unmanaged"):
+                self.invoke(action)
+        self.invoke("--adopt-bridge", "--dry-run")
+        self.assertFalse(receipt.exists())
+        self.invoke("--adopt-bridge")
+        self.invoke("--bridge-info")
+        self.invoke("--check-updates")
+        self.invoke("--update-bridge", "--dry-run")
+        self.assertEqual(b.inspect_bridge(self.files)["bridge"], "unknown")
+        with self.assertRaisesRegex(ValueError, "protected"):
+            self.invoke("--remove-bridge", "--yes")
+        self.assertEqual(original, [(f.stat().st_ino, f.stat().st_mtime_ns, f.read_bytes()) for f in self.files])
+
+    def test_legacy_receipt(self):
+        b.publish(self.files, self.stage)
+        record = self.files[0].parent / b.RECEIPT
+        record.write_text('{"bridge":"local"}')
+        self.invoke("--adopt-bridge")
+        self.assertEqual(b.inspect_bridge(self.files)["bridge"], "local")
+
+    def fake_build(self, overlay, files, root, selected):
+        stage = root / "stage"
+        b.shutil.copytree(self.stage, stage)
+        (stage / files[0].name).write_bytes(self.elf + selected.encode())
+        (root / b.RECEIPT).write_text(json.dumps({"bridge": selected, "headers": b.HEADER_COMMIT, **b.SUBMODULES}))
+        return stage
+
+    def update(self, *args):
+        with patch.object(b, "stage_build", self.fake_build), patch.object(b, "check_tools"):
+            self.invoke("--update-bridge", *args)
+
+    def test_full_cycle(self):
+        b.publish(self.files, self.stage)
+        self.invoke("--adopt-bridge")
+        original = b.inspect_bridge(self.files)
+        self.update()
+        new = b.inspect_bridge(self.files)
+        self.assertEqual(new["bridge"], b.BRIDGE_COMMIT)
+        with patch.object(b, "check_tools", side_effect=AssertionError):
+            self.invoke("--update-bridge")
+        self.invoke("--rollback-bridge", "--dry-run")
+        self.assertEqual(new, b.inspect_bridge(self.files))
+        self.invoke("--rollback-bridge")
+        self.assertEqual(original, b.inspect_bridge(self.files))
+        self.invoke("--rollback-bridge")
+        self.assertEqual(new, b.inspect_bridge(self.files))
+        with self.assertRaisesRegex(ValueError, "confirm"):
+            self.invoke("--remove-bridge")
+        self.invoke("--remove-bridge", "--dry-run")
+        self.assertEqual(new, b.inspect_bridge(self.files))
+        self.invoke("--remove-bridge", "--yes")
+        self.assertEqual(b.inspect_bridge(self.files), {})
+        self.assertEqual(self.overlay.read_bytes(), self.elf)
+        self.invoke("--rollback-bridge")
+        self.assertEqual(new, b.inspect_bridge(self.files))
+        self.invoke("--rollback-bridge")
+        self.assertEqual(original, b.inspect_bridge(self.files))
+
+    def test_fault_during_update(self):
+        b.publish(self.files, self.stage)
+        self.invoke("--adopt-bridge")
+        old = b.inspect_bridge(self.files)
+        original = b.replace_file
+        def fail_once(source, target):
+            if target == self.files[2] and source.parent.name == "stage":
+                raise OSError("fixture error")
+            original(source, target)
+        with patch.object(b, "replace_file", fail_once), self.assertRaisesRegex(OSError, "fixture error"):
+            self.update()
+        self.assertEqual(old, b.inspect_bridge(self.files))
+        self.assertFalse(b.previous(self.files).exists())
+
+    def test_reject_changed_files(self):
+        b.publish(self.files, self.stage)
+        self.invoke("--adopt-bridge")
+        self.update()
+        (b.previous(self.files) / self.files[0].name).write_bytes(self.elf + b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.invoke("--rollback-bridge")
+        path = self.files[1]
+        path.write_bytes(self.elf + b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.invoke("--remove-bridge", "--yes")
+        path.unlink()
+        path.symlink_to(self.overlay)
+        with self.assertRaisesRegex(ValueError, "regular"):
+            self.invoke("--remove-bridge", "--yes")
+        self.assertTrue(path.is_symlink())
+
+    def test_bad_candidate_keeps_prior_backup(self):
+        b.publish(self.files, self.stage)
+        self.invoke("--adopt-bridge")
+        self.update()
+        prior = b.inspect_bridge(self.files, b.previous(self.files))
+        active = b.inspect_bridge(self.files)
+        (self.stage / self.files[2].name).write_text("broken")
+        with patch.object(b, "upstream", return_value="b"*40), self.assertRaises(ValueError):
+            self.update("--upstream")
+        self.assertEqual(active, b.inspect_bridge(self.files))
+        self.assertEqual(prior, b.inspect_bridge(self.files, b.previous(self.files)))
+
+    def test_upstream_opt_in(self):
+        b.publish(self.files, self.stage)
+        self.invoke("--adopt-bridge")
+        with patch.object(subprocess, "check_output", return_value="a"*40 + "\trefs/heads/main\n") as query:
+            self.invoke("--check-updates")
+            query.assert_not_called()
+            self.update("--upstream")
+            query.assert_called_once()
+            self.assertEqual(b.inspect_bridge(self.files)["bridge"], "a"*40)
+            with patch.dict(os.environ, {"SWELL_BRIDGE_REF": "main"}), self.assertRaises(ValueError):
+                self.update()
+            self.update()
+            self.assertEqual(b.inspect_bridge(self.files)["bridge"], b.BRIDGE_COMMIT)
 
 
 if __name__ == "__main__":

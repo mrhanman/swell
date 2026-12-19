@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.3.0 — Unreleased
+## 0.4.0 — Unreleased
+
+- Inspect bridge revisions and compare them with the bundled pins offline.
+- Adopt an existing bridge without rebuilding it or guessing its source.
+- Stage and verify updates, keep a rollback copy and protect adopted or changed files from removal.
+- Support one-time upstream builds by explicit request.
+
+## 0.3.0
 
 - Add local diagnostics with per-game checks, color-aware output and Markdown reports.
 - Validate profiles with the actual dry-run parser. Keep profile values out of reports.

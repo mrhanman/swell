@@ -62,6 +62,10 @@ class Doctor(unittest.TestCase):
         self.assertIn("a"*12, out)
         self.assertNotIn("\033", out)
 
+    def test_adopted(self):
+        (self.lib/"swell-sources.json").write_text(json.dumps({"bridge": "unknown", "origin": "adopted"}))
+        self.assertIn("| INFO | Bridge revision | Unknown original revision", self.check("--report"))
+
     def test_bad_profile(self):
         self.profile.write_text("bad-private-directive=value\n")
         out = self.check("--report", status=1)

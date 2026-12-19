@@ -10,6 +10,10 @@ if [[ -L $target || ! -f $target ]] || ! head -c 1024 "$target" | grep -qF 'SWeL
     exit 1
 fi
 rm -- "$target"
+helper=$HOME/.local/lib/swell/bridge.py
+if [[ -f $helper && ! -L $helper ]] && head -n 1 "$helper" | grep -qF 'SWeLL bridge bootstrap'; then
+    rm -- "$helper"
+fi
 helper=$HOME/.local/lib/swell/doctor.py
 if [[ -f $helper && ! -L $helper ]] && head -n 1 "$helper" | grep -qF 'SWeLL doctor'; then
     rm -- "$helper"

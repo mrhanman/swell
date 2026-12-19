@@ -1,5 +1,7 @@
 """Optional, per-user SWeLL bridge bootstrap for native Steam on x86-64 Linux."""
 import argparse
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,13 +119,13 @@ def clone(url, ref, dest):
     return actual
 
 
-def sources(root):
+def sources(root, selected=None):
     record = {"bridge": "local", "headers": "local"}
     if os.getenv("SWELL_BRIDGE_SOURCE"):
         src = Path(os.environ["SWELL_BRIDGE_SOURCE"]).resolve()
     else:
         src = root / "bridge"
-        record["bridge"] = clone(BRIDGE, os.getenv("SWELL_BRIDGE_REF") or BRIDGE_COMMIT, src)
+        record["bridge"] = clone(BRIDGE, selected or os.getenv("SWELL_BRIDGE_REF") or BRIDGE_COMMIT, src)
     if not (src / "CMakeLists.txt").is_file():
         raise ValueError(f"No CMakeLists.txt under {src}")
     if os.getenv("VKROOTS_INCLUDE_DIR") and os.getenv("VULKAN_HEADERS_INCLUDE_DIR"):
@@ -151,7 +153,8 @@ def publish(files, stage, receipt=None):
     try:
         targets = list(files)
         if receipt is not None:
-            shutil.copyfile(receipt, stage / RECEIPT)
+            data = managed(files, stage, read_record(receipt), "built")
+            (stage / RECEIPT).write_text(json.dumps(data, indent=2) + "\n")
             targets.append(files[0].parent / RECEIPT)
         for path in targets:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -165,8 +168,8 @@ def publish(files, stage, receipt=None):
         raise
 
 
-def build(overlay, files, root):
-    src, vk, vulkan = sources(root)
+def stage_build(overlay, files, root, selected=None):
+    src, vk, vulkan = sources(root, selected)
     out = root / "build"
     stage = root / "stage"
     stage.mkdir()
@@ -182,19 +185,277 @@ def build(overlay, files, root):
         folder = "share/vulkan/explicit_layer.d" if path.suffix == ".json" else "lib/steam-overlay-wayland"
         shutil.copyfile(source / folder / path.name, stage / path.name)
     verify(files, stage)
+    return stage
+
+
+def build(overlay, files, root):
+    stage = stage_build(overlay, files, root)
     publish(files, stage, root / RECEIPT)
 
 
+def fingerprints(files, folder=None):
+    result = {}
+    for file in files:
+        path = folder / file.name if folder else file
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Expected a regular file: {path}")
+        result[file.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def read_record(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular source record.")
+    record = json.loads(path.read_text())
+    if not isinstance(record, dict) or not re.fullmatch(r"unknown|local|[a-f0-9]{40}", record.get("bridge", "")):
+        raise ValueError("Invalid source record.")
+    return record
+
+
+def managed(files, folder, record, origin):
+    return {**record, "origin": origin, "sha256": fingerprints(files, folder),
+            "manifest_dir": hashlib.sha256(os.fsencode(files[-1].parent.resolve())).hexdigest()}
+
+
+def inspect_bridge(files, folder=None):
+    if folder is not None and (folder.is_symlink() or not folder.is_dir()):
+        raise ValueError("Invalid rollback directory.")
+    receipt = (folder or files[0].parent) / RECEIPT
+    present = sum(os.path.lexists(folder / f.name if folder else f) for f in files)
+    if not present and not folder and not os.path.lexists(receipt):
+        return {}
+    if present != len(files):
+        raise ValueError("Partial bridge or orphaned record. Inspect with swell --check.")
+    hashes = fingerprints(files, folder)
+    verify(files, folder)
+    if not os.path.lexists(receipt):
+        if folder:
+            raise ValueError("Missing rollback record.")
+        return {"bridge": "unknown"}
+    record = read_record(receipt)
+    if not folder and not {"origin", "sha256", "manifest_dir"}.intersection(record):
+        return record
+    if (record.get("origin") not in ("built", "adopted") or record.get("sha256") != hashes
+            or record.get("manifest_dir") != hashlib.sha256(os.fsencode(files[-1].parent.resolve())).hexdigest()):
+        raise ValueError("Bridge files or location changed. Refusing to modify them.")
+    return record
+
+
+def replace_file(source, target):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+    try:
+        shutil.copy2(source, name)
+        os.replace(name, target)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def previous(files):
+    return files[0].parent / ".swell-previous"
+
+
+def switch(files, current, stage):
+    # Keep a complete copy on disk until verification and backup rotation finish.
+    lib = files[0].parent
+    backup = previous(files) if stage else lib / ".swell-removed"
+    targets = [*files, lib / RECEIPT]
+    candidate = inspect_bridge(files, stage) if stage else {}
+    if inspect_bridge(files) != current:
+        raise ValueError("Installation changed during preparation.")
+    old = inspect_bridge(files, backup) if os.path.lexists(backup) else {}
+    saved = Path(tempfile.mkdtemp(prefix=".swell-save-", dir=lib))
+    retired = saved.with_name(saved.name + "-old")
+    try:
+        for file in targets:
+            shutil.copy2(file, saved / file.name)
+        if inspect_bridge(files, saved) != current:
+            raise ValueError("Backup verification failed.")
+    except BaseException:
+        shutil.rmtree(saved)
+        raise
+    touched = []
+    try:
+        for file in targets:
+            if stage:
+                replace_file(stage / file.name, file)
+            else:
+                file.unlink()
+            touched.append(file)
+        if inspect_bridge(files) != candidate:
+            raise ValueError("Installed files failed verification.")
+        if backup.exists():
+            backup.rename(retired)
+        saved.rename(backup)
+    except BaseException:
+        if saved.exists():
+            print("Restoring original files from", saved, file=sys.stderr)
+            if retired.exists():
+                retired.rename(backup)
+            for file in reversed(touched):
+                replace_file(saved / file.name, file)
+            if inspect_bridge(files) != current:
+                raise ValueError(f"Restore failed. Backup retained at {saved}")
+            shutil.rmtree(saved)
+        raise
+    if retired.exists() and old.get("origin") == "adopted" and old != candidate:
+        print("Retained older adopted backup at", retired)
+    elif retired.exists():
+        # Leave unrelated files alone, even inside a backup folder.
+        for file in targets:
+            (retired / file.name).unlink()
+        if not any(retired.iterdir()):
+            retired.rmdir()
+
+
+def upstream():
+    output = subprocess.check_output(["git", "ls-remote", "--exit-code", BRIDGE, "refs/heads/main"],
+                                     text=True, timeout=30)
+    match = re.fullmatch(r"([0-9a-f]{40})\s+refs/heads/main", output.strip())
+    if not match:
+        raise ValueError("Cannot resolve upstream main.")
+    return match[1]
+
+
+def lifecycle(args, files):
+    action = args.action
+    dry = args.dry_run
+    current = inspect_bridge(files)
+    lib = files[0].parent
+    receipt = lib / RECEIPT
+    backup = previous(files) if current else lib / ".swell-removed"
+    origin = current.get("origin")
+    selected = upstream() if args.upstream else BRIDGE_COMMIT
+    expected = {"bridge": selected, "headers": HEADER_COMMIT, **SUBMODULES}
+    matches = all(current.get(k) == v for k, v in expected.items())
+    print("Installation:", origin or ("unmanaged" if current else "absent"))
+    print("Installed revision:", current.get("bridge", "none"))
+    print("Recommended revision:", BRIDGE_COMMIT)
+    if args.upstream:
+        print("Upstream main (experimental):", selected)
+    if action == "bridge-info":
+        print("Rollback revision:", inspect_bridge(files, backup)["bridge"] if os.path.lexists(backup) else "none")
+        return
+    if action == "check-updates":
+        if not current:
+            print("Install with bash install.sh --with-bridge.")
+        elif matches:
+            print("Recorded sources match the selected revisions.")
+        elif current["bridge"] in ("unknown", "local"):
+            print("Cannot compare the installed revision. A build of the selected revision is available.")
+        else:
+            print("Selected build inputs differ or are incomplete. No version ordering inferred.")
+        if current and not origin:
+            print("Adopt with swell --adopt-bridge before making changes.")
+        return
+    if not current and action == "rollback-bridge" and os.path.lexists(backup):
+        prior = inspect_bridge(files, backup)
+        print("Restore removed build:", prior["bridge"])
+        if not dry:
+            with tempfile.TemporaryDirectory() as tmp:
+                stage = Path(tmp)
+                for file in files:
+                    shutil.copy2(backup / file.name, stage / file.name)
+                if fingerprints(files, stage) != prior["sha256"]:
+                    raise ValueError("Backup changed during restore.")
+                publish(files, stage, backup / RECEIPT)
+            print("Restored removed build.")
+        return
+    if not current:
+        raise ValueError("No bridge installed. Use bash install.sh --with-bridge.")
+    if action == "adopt-bridge":
+        if origin:
+            print("Already managed.")
+            return
+        data = managed(files, None, current, "adopted")
+        if dry:
+            print("Would record checksums only. All five files stay in place.")
+            return
+        with tempfile.TemporaryDirectory(dir=lib) as tmp:
+            new = Path(tmp) / RECEIPT
+            new.write_text(json.dumps(data, indent=2) + "\n")
+            if os.path.lexists(receipt):
+                os.replace(new, receipt)
+            else:
+                os.link(new, receipt)
+        print("Adopted existing bridge. All five files unchanged.")
+        return
+    if not origin:
+        raise ValueError("Unmanaged bridge. Review it before using --adopt-bridge.")
+    if action == "remove-bridge":
+        if origin != "built":
+            raise ValueError("Adopted files are protected. Only SWeLL builds can be removed.")
+        if dry:
+            print("Would remove the five active files and receipt, keeping a backup.")
+            return
+        if not args.yes:
+            raise ValueError("Close games and confirm with --remove-bridge --yes.")
+        switch(files, current, None)
+        print("Removed active bridge. Use --rollback-bridge to restore it.")
+        return
+    if action == "rollback-bridge":
+        if not os.path.lexists(backup):
+            raise ValueError("No previous installation to restore.")
+        prior = inspect_bridge(files, backup)
+        print("Rollback target:", prior["bridge"])
+        if not dry:
+            switch(files, current, backup)
+            print("Restored and verified previous bridge.")
+        return
+    if action != "update-bridge":
+        raise ValueError("Unknown bridge action.")
+    if matches:
+        print("Already at selected revisions.")
+        return
+    if any(os.getenv(k) for k in ("SWELL_BRIDGE_SOURCE", "SWELL_BRIDGE_REF",
+                                   "VKROOTS_INCLUDE_DIR", "VULKAN_HEADERS_INCLUDE_DIR")):
+        raise ValueError("Unset source and header overrides before updating.")
+    if dry:
+        print("Would build and verify the selected revision before replacement.")
+        return
+    check_tools()
+    with tempfile.TemporaryDirectory(prefix="swell-") as tmp:
+        root = Path(tmp)
+        stage = stage_build(find_overlay(), files, root, selected)
+        record = read_record(root / RECEIPT)
+        if any(record.get(k) != v for k, v in expected.items()):
+            raise ValueError("Unexpected build revisions.")
+        (stage / RECEIPT).write_text(json.dumps(managed(files, stage, record, "built"), indent=2) + "\n")
+        switch(files, current, stage)
+    print("Updated and verified bridge. Use --rollback-bridge to undo.")
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    actions = parser.add_mutually_exclusive_group()
+    for action in ("bridge-info", "check-updates", "adopt-bridge", "update-bridge", "rollback-bridge", "remove-bridge"):
+        actions.add_argument("--" + action, dest="action", action="store_const", const=action)
+    parser.add_argument("--upstream", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--yes", action="store_true")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--install-deps", action="store_true")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("Bridge setup currently supports x86-64 Linux only.")
-    if os.geteuid() == 0 and not args.plan:
+    read_only = args.action in ("bridge-info", "check-updates")
+    if (args.action and (args.plan or args.install_deps)
+            or args.upstream and args.action not in ("check-updates", "update-bridge")
+            or args.yes and args.action != "remove-bridge"
+            or args.dry_run and (read_only or not args.action)):
+        parser.error("Incompatible options")
+    if os.geteuid() == 0 and not (args.plan or (read_only or args.dry_run) and not args.upstream):
         raise ValueError("Run the installer as your regular Steam user.")
     files = paths()
+    if args.action:
+        if read_only or args.dry_run or not files[0].parent.is_dir():
+            return lifecycle(args, files)
+        fd = os.open(files[0].parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lifecycle(args, files)
+        finally:
+            os.close(fd)
     present = [p for p in files if os.path.lexists(p)]
     receipt = files[0].parent / RECEIPT
     if present:
@@ -239,5 +500,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         sys.exit(f"SWeLL bridge setup failed: {exc}")

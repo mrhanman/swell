@@ -8,7 +8,7 @@ Run `bash install.sh --plan` first. This inspects files and build requirements w
 
 | Command | What happens |
 | --- | --- |
-| `bash install.sh` | Install the wrapper and doctor helper without building the bridge. Python 3.10+ is required only to run doctor in this mode. |
+| `bash install.sh` | Install the wrapper and both helpers without building the bridge. Doctor and bridge management require Python 3.10+. |
 | `bash install.sh --with-bridge` | Reuse a verified bridge or build it using installed tools. |
 | `bash install.sh --install-deps` | Include bridge setup and offer to install missing Arch packages through pacman. |
 | `~/.local/bin/swell --check` | Check the five default paths after installation. |
@@ -19,7 +19,7 @@ For other distributions install Git, CMake, Ninja, a C++20 toolchain, pkg-config
 
 ## What gets installed
 
-The doctor helper lives at `~/.local/lib/swell/doctor.py`. The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
+The helpers live in `~/.local/lib/swell/` (`doctor.py` and `bridge.py`). The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
 
 The bridge installer checks three manifests under `$XDG_DATA_HOME/vulkan/explicit_layer.d` (default data directory `~/.local/share`) and two libraries under `~/.local/lib/steam-overlay-wayland`. It checks layer names, referenced paths and x86-64 ELF headers, including Steam's layer. It cannot verify an overlay opens. If the files pass, it skips the package manager, network and build. Partial or inconsistent installations stop the installer. Inspect paths with `./swell --check` and back up conflicting files before repairing them. Do not delete working files to test installation.
 
@@ -49,8 +49,38 @@ env SWELL_BRIDGE_SOURCE=/path/to/bridge \
 
 Alternatively set SWELL_BRIDGE_REF to an upstream branch, tag or full lowercase commit ID to override the default pin. Supply both header overrides together. Set STEAM_ROOT for a nonstandard client directory or STEAM_OVERLAY_LIBRARY to the absolute path to the 64-bit steamoverlayvulkanlayer.so. This is distinct from gameoverlayrenderer.so.
 
+## Bridge management
+
+Run these commands as your regular user with the same XDG data directory you used to install the bridge. Game launches never trigger checks or downloads. Close games before changing the bridge.
+
+| Command | Effect |
+| --- | --- |
+| `swell --bridge-info` | Verify files and display ownership, recorded revision, recommended pin and rollback target. |
+| `swell --check-updates` | Compare recorded sources with this copy of SWeLL offline. A difference alone cannot establish which commit is newer. |
+| `swell --adopt-bridge` | Write checksums into the source record. Keep all five active files and any recorded revisions. |
+| `swell --update-bridge` | Build the bundled pins if the recorded inputs differ or are unknown. Requires the build tools above. |
+| `swell --rollback-bridge` | Swap active and previous installations, or restore the removed build when no active files remain. |
+| `swell --remove-bridge --yes` | Remove only an unchanged SWeLL build and its receipt. Keep a recovery copy. |
+
+Append `--dry-run` to preview adoption, update, rollback or removal. Omit `--yes` for previews. Previews skip compilation. Add `--upstream` to a check or update to query the bridge's experimental main branch for that invocation. Each invocation resolves main separately. An upstream update executes third-party build code from that commit. Header pins stay fixed. Unset source and header overrides before updating.
+
+### Existing installations
+
+Older installs count as unmanaged until you adopt them. If the overlay already works, you can keep using it indefinitely without adoption. Only adopt files you trust. Checksums detect subsequent changes and cannot establish original provenance.
+
+```sh
+swell --bridge-info
+swell --adopt-bridge --dry-run
+swell --adopt-bridge
+swell --check-updates
+```
+
+An unknown revision stays unknown. Adoption allows a later explicit update to replace the active files. Direct removal of the adopted copy is blocked. To return to that copy after the first update, run `swell --rollback-bridge`. Steam libraries, implicit manifests and profiles stay untouched.
+
+Updates verify staged files, save the current installation, replace files individually and verify again. A caught replacement failure triggers a restore attempt. The five files span directories and cannot switch atomically as a group. If interrupted by power loss, preserve any `.swell-save-*` folder and inspect the files before attempting repairs. Backups live beside the libraries under `~/.local/lib/steam-overlay-wayland/`. The previous version uses `.swell-previous` and the last removed build uses `.swell-removed`. When an older adopted backup rotates out of the rollback slot, SWeLL prints the retained archive path. Keep a separate backup for long-term storage. A successful file check still needs an in-game overlay and controller test.
+
 ## Testing and removal
 
 Run `bash tests/test.sh` for offline tests. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
 
-Restore the game's previous launch options before running `bash uninstall.sh`. It removes the recognized wrapper and its doctor helper. Profiles, backups, logs, packages and shared bridge components remain available.
+Restore the game's previous launch options before running `bash uninstall.sh`. It removes the recognized wrapper and both helpers. Profiles, backups, logs, packages and shared bridge components remain available.

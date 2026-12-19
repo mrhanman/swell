@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 LAYERS = (
     ("GE front", "wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
     ("Steam component", "steam_overlay_component", "steamoverlayvulkanlayer.so"),
@@ -175,7 +175,9 @@ def bridge(r, home):
         return
     try:
         value = json.loads(receipt.read_text())["bridge"]
-        if value == "local":
+        if value == "unknown":
+            value = "Unknown original revision"
+        elif value == "local":
             value = "Local source"
         elif re.fullmatch("[0-9a-f]{40}", value):
             value = value[:12] if not r.markdown else "Recorded Git revision"

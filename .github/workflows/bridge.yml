@@ -30,3 +30,8 @@ jobs:
           bash install.sh --with-bridge
           "$HOME/.local/bin/swell" --check
           bash install.sh --plan
+          "$HOME/.local/bin/swell" --bridge-info
+          "$HOME/.local/bin/swell" --check-updates | grep -F 'Recorded sources match'
+          "$HOME/.local/bin/swell" --remove-bridge --yes
+          "$HOME/.local/bin/swell" --rollback-bridge
+          "$HOME/.local/bin/swell" --check
