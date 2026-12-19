@@ -73,7 +73,13 @@ cmp "$HOME/.config/swell/123.conf" "$root/previous/123.conf"
 grep -Fx 'args=--fullscreen' "$file"
 "$w" --version
 "$w" --debug true
-test -s "$HOME/.cache/swell-$SteamAppId.log"
+log="$HOME/.cache/swell-$SteamAppId.log"
+test -s "$log"
+[[ $(stat -c %a "$log") == 600 ]]
+mv "$log" "$root/saved-log"
+ln -s "$root/saved-log" "$log"
+if "$w" --debug true; then exit 1; fi
+[[ -L $log && -s $root/saved-log ]]
 
 unset SteamAppId SteamGameId
 front=VK_LAYER_GE_wayland_steam_overlay_front_64
@@ -81,7 +87,7 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.5.2' ]]
+[[ $("$w" --version) == 'SWeLL 0.6.0-beta.1' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
@@ -113,6 +119,8 @@ echo "[PASS] Distribution detection, package queries and build output" >&3
 python3 -B tests/doctor.py
 echo '[PASS] Doctor and report privacy' >&3
 bash tests/shells.sh >&3
+python3 -IB tests/history.py
+echo "[PASS] Historical privacy checks and redaction" >&3
 python3 -B tests/package.py
 echo '[PASS] Release archive, version checks and isolated installation' >&3
 echo 'Tests passed' >&3

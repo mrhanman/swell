@@ -21,6 +21,10 @@ FILES = EXEC + (
 )
 
 
+NUMBER = r"(?:0|[1-9][0-9]*)"
+RELEASE = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?")
+
+
 def inputs(root, tag):
     data = {}
     for name in FILES:
@@ -29,8 +33,8 @@ def inputs(root, tag):
             raise ValueError(f"Missing file or symlink in package path: {name}")
         data[name] = path.read_bytes()
     version = data["VERSION"].decode().strip()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError("Expected a numeric major.minor.patch version")
+    if not RELEASE.fullmatch(version):
+        raise ValueError("Expected major.minor.patch with optional -alpha.N, -beta.N or -rc.N")
     if tag is not None and tag != "v" + version:
         raise ValueError(f"Tag {tag!r} does not match v{version}")
     checks = {
@@ -112,7 +116,10 @@ def build(root, output, tag=None):
         subprocess.run(["sha256sum", "--check", checksum.name], cwd=path.parent, check=True)
         smoke(path, version, data)
         body = path.with_name("release-notes.md")
-        body.write_text(f"## Changes\n\n{notes}\n\n## Install on Linux\n\n"
+        intro = ("**Prerelease for testing.** Keep your current Steam launch options handy. "
+                 "Try one game first and report overlay and controller results separately.\n\n"
+                 if "-" in version else "")
+        body.write_text(intro + f"## Changes\n\n{notes}\n\n## Install on Linux\n\n"
                         "Download both named assets below and run these commands in the download folder. "
                         "Keep the archive and checksum together.\n\n"
                         f"```sh\nsha256sum --check {checksum.name} &&\n"

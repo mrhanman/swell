@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "0.5.2"
+VERSION = "0.6.0-beta.1"
 LAYERS = (
     ("GE front", "wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
     ("Steam component", "steam_overlay_component", "steamoverlayvulkanlayer.so"),

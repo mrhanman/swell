@@ -27,6 +27,7 @@ class Release(unittest.TestCase):
         p.build(self.root, output, "v" + self.version)
         archive = output / f"swell-{self.version}.tar.gz"
         notes = (output / "release-notes.md").read_text()
+        self.assertEqual("Prerelease for testing" in notes, "-" in self.version)
         self.assertIn(archive.name + ".sha256", notes)
         self.assertNotIn("## 0.5.0", notes)
         self.assertEqual(len(list(output.iterdir())), 3)
@@ -35,6 +36,12 @@ class Release(unittest.TestCase):
         second = self.root / archive.name
         p.archive(second, data)
         self.assertEqual(second.read_bytes(), archive.read_bytes())
+
+    def test_versions(self):
+        for value in ("0.6.0", "1.0.0-alpha.1", "0.6.0-beta.1", "1.10.2-rc.12"):
+            self.assertIsNotNone(p.RELEASE.fullmatch(value))
+        for value in ("01.2.3", "1.2.3-", "0.6.0-beta", "0.6.0-beta.0", "1.0.0-rc.01", "1.0.0-rc.2/other"):
+            self.assertIsNone(p.RELEASE.fullmatch(value))
 
     def test_bad_tags(self):
         for tag in ("v0.0.0", self.version, "v" + self.version + "-rc1", "v1/other"):

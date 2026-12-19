@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-beta.1
+
+- Try the Steam overlay and Steam Input on 64-bit Vulkan games using Wayland. Start with `swell %command%` in one game's Steam Launch Options.
+- Use `swell --self-test` for wrapper checks and `swell --doctor --report` for a reviewable Markdown report.
+- Create owner-only debug logs and refuse symlink log destinations.
+- Mark beta release drafts as prereleases. Run all three shell tests before packaging.
+
+Known limits include launchers that drop Steam's renderer preload, 32-bit games and Flatpak Steam. The input proxy still needs XWayland. The compatibility notes distinguish gameplay results from container builds.
+
 ## 0.5.2
 
 - Run `swell --self-test` without a game, Steam or a Vulkan bridge.

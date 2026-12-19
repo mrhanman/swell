@@ -17,7 +17,7 @@ Try the game without SWeLL. Check that Steam still shows Stop, the game uses Vul
 
 For a detailed log use `swell --debug %command%` once. Look in `~/.cache/swell-APPID.log` or XDG_CACHE_HOME. Look for the GE front, Steam component and GE back in that order in the instance call stack. Check for surface translation and focus changes. Launchers may redirect child output elsewhere. Remove --debug afterwards.
 
-Logs and dry runs can contain local paths, arguments and identifiers. Share only relevant redacted lines.
+New debug logs are owner-only. SWeLL refuses a symlink at the log destination. Logs and dry runs can contain local paths, arguments and identifiers. Share only relevant redacted lines.
 
 ## Doctor
 

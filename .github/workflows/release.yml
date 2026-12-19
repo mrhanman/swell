@@ -26,8 +26,11 @@ jobs:
         with:
           clean: false
           persist-credentials: false
-      - name: Run regression tests
-        run: bash tests/test.sh
+      - name: Test the wrapper and all three shells
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fish zsh
+          env SWELL_REQUIRE_SHELLS=1 bash tests/test.sh
       - name: Build and verify distribution
         id: pack
         run: |
@@ -62,7 +65,11 @@ jobs:
         run: |
           set -euo pipefail
           tag=$GITHUB_REF_NAME
-          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          number='(0|[1-9][0-9]*)'
+          pattern="^v$number[.]$number[.]$number(-(alpha|beta|rc)[.][1-9][0-9]*)?$"
+          [[ $tag =~ $pattern ]]
+          flags=(--verify-tag --draft)
+          if [[ $tag == *-* ]]; then flags+=(--prerelease); fi
           archive="swell-${tag#v}.tar.gz"
           test -s release-notes.md
           test -s "$archive"
@@ -75,5 +82,5 @@ jobs:
             echo "Release already exists. Review it before retrying."
             exit 1
           fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
             --title "SWeLL $tag" --notes-file release-notes.md "$archive" "$archive.sha256"

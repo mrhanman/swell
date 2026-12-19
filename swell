@@ -320,7 +320,7 @@ while (( $# )); do
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
         --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
         --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
-        --version) echo "SWeLL 0.5.2"; exit ;;
+        --version) echo "SWeLL 0.6.0-beta.1"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;
@@ -380,8 +380,13 @@ if (( profiles )) && [[ $id != unknown && -f "$dir/$id.conf" ]]; then
 fi
 if (( debug && !dry )); then
     cache=${XDG_CACHE_HOME:-$HOME/.cache}
-    mkdir -p "$cache"
-    exec >"$cache/swell-$id.log" 2>&1
+    mkdir -p -- "$cache"
+    log="$cache/swell-$id.log"
+    [[ ! -L $log && ( ! -e $log || -f $log ) ]] || fail 'Expected a regular debug log'
+    # Start each run with a private file, independent of the game umask.
+    pending=$(mktemp -- "$cache/.swell-log.XXXXXXXX")
+    exec >"$pending" 2>&1
+    mv -Tf -- "$pending" "$log" || { rm -f -- "$pending"; exit 1; }
     export VK_LOADER_DEBUG=layer,error,warn GE_WAYLAND_STEAM_OVERLAY_DEBUG=1
 fi
 if (( dry || debug )); then
