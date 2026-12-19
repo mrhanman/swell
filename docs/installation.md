@@ -27,7 +27,16 @@ On a fresh setup, CMake builds in a temporary folder. Only the two bridge librar
 
 ## Sources and overrides
 
-Building executes third-party code as your user. The default bridge checkout follows [nanomatters/main](https://github.com/nanomatters/ge-steam-overlay-wayland) and can change. The build prints Git revisions. It uses the two header submodules recorded by [DXVK-NVAPI v0.9.3](https://github.com/jp7677/dxvk-nvapi/tree/v0.9.3/external). No DXVK-NVAPI runtime is installed.
+Building executes third-party code as your user. Default builds fetch these commits and check all four IDs before invoking CMake. If a pinned revision is unavailable, the build stops. No DXVK-NVAPI runtime is installed.
+
+| Source | Tested revision |
+| --- | --- |
+| [Wayland bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) | `829603f5ab8e491ba6c4a128694632fe92d07411` |
+| [DXVK-NVAPI v0.9.3](https://github.com/jp7677/dxvk-nvapi/tree/v0.9.3/external) | `9c0f214cb66b543ed6604ef04c29fde98832dc77` |
+| vkroots | `20733b938267dcac60f6ac105dbb757f9cc8df9c` |
+| Vulkan-Headers | `e3b1eec08173d6b825cd3ac88c885a63b621504a` |
+
+New builds write `~/.local/lib/steam-overlay-wayland/swell-sources.json`. It records build inputs, not a live inspection of the binaries. Local source overrides are labeled local. Existing bridges without this file are reused with unknown provenance. Use `bash install.sh --plan` to see the record. The installed toolchain and Steam client can still change independently.
 
 For reviewed local sources set all three paths below. They must contain CMakeLists.txt, vkroots.h and vulkan/vulkan.h respectively.
 
@@ -38,7 +47,7 @@ env SWELL_BRIDGE_SOURCE=/path/to/bridge \
     bash install.sh --with-bridge
 ```
 
-Alternatively set SWELL_BRIDGE_REF to an upstream branch or tag. Supply both header overrides together. Set STEAM_ROOT for a nonstandard client directory or STEAM_OVERLAY_LIBRARY to the absolute path to the 64-bit steamoverlayvulkanlayer.so. This is distinct from gameoverlayrenderer.so.
+Alternatively set SWELL_BRIDGE_REF to an upstream branch, tag or full lowercase commit ID to override the default pin. Supply both header overrides together. Set STEAM_ROOT for a nonstandard client directory or STEAM_OVERLAY_LIBRARY to the absolute path to the 64-bit steamoverlayvulkanlayer.so. This is distinct from gameoverlayrenderer.so.
 
 ## Testing and removal
 

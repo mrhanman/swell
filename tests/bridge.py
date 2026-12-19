@@ -98,9 +98,31 @@ class Installer(unittest.TestCase):
                 b, "sources", return_value=(self.root, self.root, self.root)):
             build = self.root / "work"
             build.mkdir()
+            (build / b.RECEIPT).write_text('{"bridge":"local"}')
             b.build(self.overlay, self.files, build)
+        self.assertEqual(json.loads((self.files[0].parent / b.RECEIPT).read_text()), {"bridge":"local"})
         b.verify(self.files)
         assert not (self.root / "game data/vulkan/implicit_layer.d").exists()
+
+    def test_pinned_commit_after_branch_moves(self):
+        upstream = self.root / "upstream"
+        b.run("git", "init", "-q", "--object-format=sha1", upstream)
+        commits = []
+        for message in ("tested", "newer"):
+            b.run("git", "-C", upstream, "-c", "user.name=Test", "-c",
+                  "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", message)
+            commits.append(b.revision(upstream))
+        dest = self.root / "checkout"
+        with patch.dict(os.environ, {"GIT_DEFAULT_HASH": "sha256"}):
+            self.assertEqual(b.clone(upstream.as_uri(), commits[0], dest), commits[0])
+        with self.assertRaisesRegex(ValueError, "expected"):
+            b.revision(dest, commits[1])
+
+    def test_local_metadata(self):
+        b.verify(self.files, self.stage)
+        b.publish(self.files, self.stage)
+        self.invoke("--plan")
+        self.assertFalse((self.files[0].parent / b.RECEIPT).exists())
 
     def test_local_sources(self):
         src = self.root / "local"

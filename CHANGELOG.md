@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.0 — Unreleased
+## 0.2.1 — Unreleased
+
+- Pin the bridge and header revisions from a successful CachyOS build.
+- Record source revisions for new builds and show them in the installation plan.
+- Preserve existing installations without assigning a guessed revision.
+
+## 0.2.0
 
 - Add an optional per-user bridge build and an Arch package check.
 - Verify existing explicit manifests and library headers before reusing them.

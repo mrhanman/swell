@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,13 @@ import tempfile
 
 BRIDGE = "https://github.com/nanomatters/ge-steam-overlay-wayland.git"
 HEADERS = "https://github.com/jp7677/dxvk-nvapi.git"
-HEADER_TAG = "v0.9.3"
+BRIDGE_COMMIT = "829603f5ab8e491ba6c4a128694632fe92d07411"
+HEADER_COMMIT = "9c0f214cb66b543ed6604ef04c29fde98832dc77"  # DXVK-NVAPI v0.9.3
+SUBMODULES = {
+    "external/vkroots": "20733b938267dcac60f6ac105dbb757f9cc8df9c",
+    "external/Vulkan-Headers": "e3b1eec08173d6b825cd3ac88c885a63b621504a",
+}
+RECEIPT = "swell-sources.json"
 PACKAGES = ("git", "cmake", "ninja", "gcc", "pkgconf", "libx11", "wayland", "vulkan-icd-loader")
 LAYERS = (
     ("wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
@@ -87,18 +94,36 @@ def check_tools():
     run("pkg-config", "--print-errors", "--exists", "x11", "wayland-client", "wayland-cursor")
 
 
+def revision(dest, expected=None):
+    actual = subprocess.check_output(
+        ["git", "-C", dest, "rev-parse", "--verify", "HEAD^{commit}"], text=True).strip()
+    if expected and actual != expected:
+        raise ValueError(f"{dest.name}: expected {expected}, got {actual}")
+    return actual
+
+
 def clone(url, ref, dest):
-    run("git", "clone", "--depth", "1", "--branch", ref, "--", url, dest)
-    print("Source revision:", url, flush=True)
-    run("git", "-C", dest, "rev-parse", "HEAD")
+    if re.fullmatch("[0-9a-f]{40}", ref):
+        # The public dependencies use 40-character Git IDs even in a SHA-256 checkout.
+        run("git", "init", "--quiet", "--object-format=sha1", dest)
+        run("git", "-C", dest, "remote", "add", "origin", url)
+        run("git", "-C", dest, "fetch", "--no-tags", "--depth=1", "origin", ref)
+        run("git", "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+        actual = revision(dest, ref)
+    else:
+        run("git", "clone", "--depth", "1", "--branch", ref, "--", url, dest)
+        actual = revision(dest)
+    print("Source revision:", url, actual, flush=True)
+    return actual
 
 
 def sources(root):
+    record = {"bridge": "local", "headers": "local"}
     if os.getenv("SWELL_BRIDGE_SOURCE"):
         src = Path(os.environ["SWELL_BRIDGE_SOURCE"]).resolve()
     else:
         src = root / "bridge"
-        clone(BRIDGE, os.getenv("SWELL_BRIDGE_REF") or "main", src)
+        record["bridge"] = clone(BRIDGE, os.getenv("SWELL_BRIDGE_REF") or BRIDGE_COMMIT, src)
     if not (src / "CMakeLists.txt").is_file():
         raise ValueError(f"No CMakeLists.txt under {src}")
     if os.getenv("VKROOTS_INCLUDE_DIR") and os.getenv("VULKAN_HEADERS_INCLUDE_DIR"):
@@ -106,22 +131,29 @@ def sources(root):
                       ("VKROOTS_INCLUDE_DIR", "VULKAN_HEADERS_INCLUDE_DIR"))
     else:
         checkout = root / "headers"
-        clone(HEADERS, HEADER_TAG, checkout)
+        record["headers"] = clone(HEADERS, HEADER_COMMIT, checkout)
         run("git", "-C", checkout, "submodule", "update", "--init", "--depth", "1", "--",
             "external/vkroots", "external/Vulkan-Headers")
+        for path, expected in SUBMODULES.items():
+            record[path] = revision(checkout / path, expected)
         vk = checkout / "external/vkroots"
         vulkan = checkout / "external/Vulkan-Headers/include"
     for header in (vk / "vkroots.h", vulkan / "vulkan/vulkan.h"):
         if not header.is_file():
             raise ValueError(f"Missing header {header}")
+    (root / RECEIPT).write_text(json.dumps(record, indent=2) + "\n")
     return src, vk, vulkan
 
 
-def publish(files, stage):
+def publish(files, stage, receipt=None):
     # Create exclusive destinations and undo only this run's files on failure.
     created = []
     try:
-        for path in files:
+        targets = list(files)
+        if receipt is not None:
+            shutil.copyfile(receipt, stage / RECEIPT)
+            targets.append(files[0].parent / RECEIPT)
+        for path in targets:
             path.parent.mkdir(parents=True, exist_ok=True)
             with (stage / path.name).open("rb") as src, path.open("xb") as dst:
                 created.append(path)
@@ -150,7 +182,7 @@ def build(overlay, files, root):
         folder = "share/vulkan/explicit_layer.d" if path.suffix == ".json" else "lib/steam-overlay-wayland"
         shutil.copyfile(source / folder / path.name, stage / path.name)
     verify(files, stage)
-    publish(files, stage)
+    publish(files, stage, root / RECEIPT)
 
 
 def main():
@@ -164,12 +196,19 @@ def main():
         raise ValueError("Run the installer as your regular Steam user.")
     files = paths()
     present = [p for p in files if os.path.lexists(p)]
+    receipt = files[0].parent / RECEIPT
     if present:
         if len(present) != len(files):
             raise ValueError("Partial bridge found. No files changed. Inspect missing paths with ./swell --check.")
         verify(files)
+        if receipt.is_file():
+            print("Recorded sources:", receipt.read_text().strip())
+        else:
+            print("Existing bridge has no SWeLL source record. Revision unknown.")
         print("Existing 64-bit bridge verified. Skipping package installation and build.")
         return
+    if os.path.lexists(receipt):
+        raise ValueError(f"Orphaned source record. Review {receipt} before rebuilding.")
     if bool(os.getenv("VKROOTS_INCLUDE_DIR")) != bool(os.getenv("VULKAN_HEADERS_INCLUDE_DIR")):
         raise ValueError("Supply both header overrides together.")
     overlay = find_overlay()
@@ -183,8 +222,8 @@ def main():
     elif args.install_deps:
         raise ValueError("Automatic package installation requires Arch or CachyOS. Try --with-bridge.")
     if args.plan:
-        print("Bridge:", os.getenv("SWELL_BRIDGE_SOURCE") or BRIDGE + " " + (os.getenv("SWELL_BRIDGE_REF") or "main"))
-        print("Headers:", "local" if os.getenv("VKROOTS_INCLUDE_DIR") else HEADERS + " " + HEADER_TAG)
+        print("Bridge:", os.getenv("SWELL_BRIDGE_SOURCE") or BRIDGE + " " + (os.getenv("SWELL_BRIDGE_REF") or BRIDGE_COMMIT))
+        print("Headers:", "local" if os.getenv("VKROOTS_INCLUDE_DIR") else HEADERS + " " + HEADER_COMMIT)
         if not missing:
             check_tools()
         return
