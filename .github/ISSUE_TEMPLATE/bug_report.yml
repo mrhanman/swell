@@ -18,5 +18,4 @@ body:
     id: diagnostics
     attributes:
       label: Redacted diagnostics
-      description: Omit personal paths, account IDs, secrets and full logs.
-      render: text
+      description: Paste reviewed output from swell --doctor --report. Omit personal paths, account IDs, secrets and full logs.

@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.1 — Unreleased
+## 0.3.0 — Unreleased
+
+- Add local diagnostics with per-game checks, color-aware output and Markdown reports.
+- Validate profiles with the actual dry-run parser. Keep profile values out of reports.
+- Summarize passing test groups and keep detailed output for failures.
+
+## 0.2.1
 
 - Pin the bridge and header revisions from a successful CachyOS build.
 - Record source revisions for new builds and show them in the installation plan.

@@ -1,6 +1,6 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.2.1 · Development build
+**Steam Wayland Layer Loader** · 0.3.0 · Development build
 
 SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
 
@@ -19,6 +19,10 @@ No profile is required for the common case. The game must already support Waylan
 | See the setups tested so far | [Compatibility notes](docs/compatibility.md) |
 | Diagnose a missing overlay | [Troubleshooting](docs/troubleshooting.md) |
 | Run tests or share a result | [Contributing](CONTRIBUTING.md) |
+
+## Check your setup
+
+Run `swell --doctor` for a local check. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor needs Python 3.10+. Launching games still uses Bash.
 
 ## Credits and licensing
 

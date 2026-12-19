@@ -8,7 +8,7 @@ Run `bash install.sh --plan` first. This inspects files and build requirements w
 
 | Command | What happens |
 | --- | --- |
-| `bash install.sh` | Install only the Bash wrapper. No Python, downloads or package manager required. |
+| `bash install.sh` | Install the wrapper and doctor helper without building the bridge. Python 3.10+ is required only to run doctor in this mode. |
 | `bash install.sh --with-bridge` | Reuse a verified bridge or build it using installed tools. |
 | `bash install.sh --install-deps` | Include bridge setup and offer to install missing Arch packages through pacman. |
 | `~/.local/bin/swell --check` | Check the five default paths after installation. |
@@ -19,7 +19,7 @@ For other distributions install Git, CMake, Ninja, a C++20 toolchain, pkg-config
 
 ## What gets installed
 
-The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
+The doctor helper lives at `~/.local/lib/swell/doctor.py`. The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
 
 The bridge installer checks three manifests under `$XDG_DATA_HOME/vulkan/explicit_layer.d` (default data directory `~/.local/share`) and two libraries under `~/.local/lib/steam-overlay-wayland`. It checks layer names, referenced paths and x86-64 ELF headers, including Steam's layer. It cannot verify an overlay opens. If the files pass, it skips the package manager, network and build. Partial or inconsistent installations stop the installer. Inspect paths with `./swell --check` and back up conflicting files before repairing them. Do not delete working files to test installation.
 
@@ -53,4 +53,4 @@ Alternatively set SWELL_BRIDGE_REF to an upstream branch, tag or full lowercase 
 
 Run `bash tests/test.sh` for offline tests. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
 
-Restore the game's previous launch options before running `bash uninstall.sh`. It removes only the recognized wrapper. Profiles, backups, logs, packages and shared bridge components remain available.
+Restore the game's previous launch options before running `bash uninstall.sh`. It removes the recognized wrapper and its doctor helper. Profiles, backups, logs, packages and shared bridge components remain available.

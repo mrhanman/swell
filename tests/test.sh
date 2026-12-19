@@ -3,10 +3,20 @@ set -eu
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 pid=''
-trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf -- "$root"' EXIT
+cleanup() {
+    status=$?
+    if (( status )) && [[ -f $root/test.log ]]; then cat "$root/test.log" >&3; fi
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+    rm -rf -- "$root"
+}
+exec 3>&1
+trap cleanup EXIT
 export HOME="$root" SteamAppId=1234567890 SteamGameId=12345
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME VK_LAYER_PATH STEAM_ROOT
 export VK_ADD_LAYER_PATH=/example
+if [[ -z ${SWELL_TEST_VERBOSE:-} ]]; then
+    exec >"$root/test.log" 2>&1
+fi
 bash install.sh
 w=$HOME/.local/bin/swell
 mkdir -p "$HOME/Test Folder"
@@ -71,14 +81,20 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.2.1' ]]
+[[ $("$w" --version) == 'SWeLL 0.3.0' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
+"$w" --doctor --help | grep -q -- --report
 bash uninstall.sh
+[[ ! -e $HOME/.local/lib/swell/doctor.py ]]
 [[ ! -e $w && -s $file ]]
 printf 'unrelated\n' > "$w"
 if bash install.sh || bash uninstall.sh; then exit 1; fi
 grep -qx unrelated "$w"
+echo '[PASS] Wrapper, installation and profiles' >&3
 python3 -B tests/bridge.py
-echo 'Tests passed'
+echo '[PASS] Bridge installer and pinned revisions' >&3
+python3 -B tests/doctor.py
+echo '[PASS] Doctor and report privacy' >&3
+echo 'Tests passed' >&3

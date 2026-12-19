@@ -16,3 +16,22 @@ First try the game without SWeLL. Check that Steam still shows Stop, the game us
 For a detailed log use `swell --debug %command%` once. Look in `~/.cache/swell-APPID.log` or XDG_CACHE_HOME. Look for the GE front, Steam component and GE back in that order in the instance call stack. Check for surface translation and focus changes. Launchers may redirect child output elsewhere. Remove --debug afterwards.
 
 Logs and dry runs can contain local paths, arguments and identifiers. Share only relevant redacted lines.
+
+## Doctor
+
+From the repository run `./swell --doctor` or use `swell --doctor` after installation. This is a one-time local check. It never launches a game, installs packages, uploads output or edits your profiles. The optional `vulkaninfo --summary` probe loads your system Vulkan stack for up to eight seconds. It describes the desktop session. A container or game may see different devices and layer paths.
+
+| Command | When to use it |
+| --- | --- |
+| `swell --doctor` | Check desktop variables, tools, Steam, the explicit bridge and all numeric profiles |
+| `swell --doctor --app 292120` | Check one profile and look for matching Vulkan processes while playing |
+| `swell --doctor --verbose` | Include local paths, device details when available, and PIDs in app mode |
+| `swell --doctor --app 292120 --report` | Print a Markdown report for review before posting |
+
+Use your own shortcut ID from `swell --identify`. A launcher and a child can share that ID. If one Vulkan process has the renderer and all three layers mapped, doctor allows incomplete helper processes. Check that the game itself responds to Shift+Tab. A snapshot cannot prove which process owns a window. A missing Steam process, inactive game, or older installation without a source receipt can be normal.
+
+Profiles are checked individually through `--dry-run` from the current directory. If relative paths depend on Steam's Start In setting, repeat the check there. Use `env SteamAppId=292120 swell --dry-run /bin/true` locally for the exact parser message. This can expose arguments.
+
+Reports use fixed labels, counts and broad platform details. They omit paths, user names, app IDs, PIDs, executable names, profile values, raw logs and detailed hardware names. Report mode suppresses verbose output and colors. Review before posting and do not append debug logs. Set NO_COLOR to disable terminal colors. Redirected output is plain.
+
+Exit code 0 means no hard failures, including runs with warnings. Code 1 indicates a failed check and 2 means invalid options. Missing files are evaluated at SWeLL's standard paths. Review custom installations before attempting repair.

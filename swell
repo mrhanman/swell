@@ -6,7 +6,16 @@ usage() {
     echo 'SWeLL - Steam Wayland Layer Loader'
     echo 'Usage: swell [--sdl] [--debug] [--no-profile] [--dry-run] [--] command [args...]'
     echo '       swell --version | --check | --diagnose PID | --diagnose-app APPID'
+    echo '       swell --doctor [--app APPID] [--verbose] [--report]'
     echo '       swell --identify | --create-profile PID'
+    echo
+    echo '  --doctor       Inspect the session, bridge and profiles without launching a game'
+    echo '  --check        Check default bridge files only'
+    echo '  --identify     Find profile filenames for running Steam processes'
+    echo '  --debug        Log the launch and Vulkan layer details under XDG_CACHE_HOME'
+    echo '  --dry-run      Preview the launch command without executing it'
+    echo '  --no-profile   Skip profile overrides but keep the bridge'
+    echo '  --sdl          Request Wayland for SDL games'
 }
 # Keep lookup and launch selection consistent. Ignore helpers without a usable ID.
 process_info() {
@@ -144,7 +153,15 @@ dir=${XDG_CONFIG_HOME:-$HOME/.config}/swell
 debug=0 dry=0 profiles=1 sdl=0
 while (( $# )); do
     case $1 in
-        --version) echo "SWeLL 0.2.1"; exit ;;
+        --doctor)
+            shift
+            command -v python3 >/dev/null || fail 'Doctor needs Python 3.10+. The wrapper still works without it.'
+            wrapper=$(readlink -f -- "$0")
+            helper="${wrapper%/*}/../lib/swell/doctor.py"
+            if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/doctor.py"; fi
+            [[ -f $helper ]] || fail 'Missing doctor helper. Run bash install.sh again.'
+            exec python3 -IB "$helper" "$wrapper" "$@" ;;
+        --version) echo "SWeLL 0.3.0"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

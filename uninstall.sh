@@ -10,4 +10,9 @@ if [[ -L $target || ! -f $target ]] || ! head -c 1024 "$target" | grep -qF 'SWeL
     exit 1
 fi
 rm -- "$target"
+helper=$HOME/.local/lib/swell/doctor.py
+if [[ -f $helper && ! -L $helper ]] && head -n 1 "$helper" | grep -qF 'SWeLL doctor'; then
+    rm -- "$helper"
+    rmdir "${helper%/*}" 2>/dev/null || :
+fi
 echo 'Removed SWeLL. Profiles, backups, logs and the Vulkan bridge have been kept.'

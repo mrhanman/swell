@@ -33,6 +33,13 @@ bin="$HOME/.local/bin"
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/swell"
 mkdir -p "$bin" "$cfg"
 target=$bin/swell
+helper="$HOME/.local/lib/swell/doctor.py"
+if [[ -e $helper || -L $helper ]]; then
+    if [[ -L $helper || ! -f $helper ]] || ! head -n 1 "$helper" | grep -qF 'SWeLL doctor'; then
+        echo "Refusing to replace unrelated file at $helper" >&2
+        exit 1
+    fi
+fi
 if [[ -e $target || -L $target ]]; then
     if [[ ! -f $target ]] || ! head -c 1024 "$target" | grep -qF 'SWeLL - Steam Wayland Layer Loader'; then
         echo "Unrecognized existing command at $target. Installation stopped." >&2
@@ -62,8 +69,12 @@ copy_profile() {
 if [[ -n $source_dir ]]; then
     for profile in "$source_dir"/*.conf; do copy_profile "$profile"; done
 fi
+mkdir -p "${helper%/*}"
+htmp=$(mktemp "${helper%/*}/.doctor.XXXXXX")
 tmp=$(mktemp "$bin/.swell.XXXXXX")
-trap 'rm -f -- "$tmp"' EXIT
+trap 'rm -f -- "$tmp" "$htmp"' EXIT
 install -m755 swell "$tmp"
+install -m644 scripts/doctor.py "$htmp"
+mv -Tf -- "$htmp" "$helper"
 mv -Tf -- "$tmp" "$target"
 echo "Installed $target"
