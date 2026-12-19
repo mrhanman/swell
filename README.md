@@ -1,8 +1,20 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.5.0 · Development build
+**Steam Wayland Layer Loader** · 0.5.1
 
 SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
+
+## Verify a download
+
+Download the matching `.tar.gz` and `.tar.gz.sha256` release assets into one folder. From that folder, verify the archive before extracting it.
+
+```sh
+sha256sum --check swell-0.5.1.tar.gz.sha256 &&
+    tar -xzf swell-0.5.1.tar.gz &&
+    cd swell-0.5.1
+```
+
+If you cloned the repository, start from its root instead.
 
 ## Try it with one game
 

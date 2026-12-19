@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.5.0 — Unreleased
+## 0.5.1
+
+- Download a ready-to-install archive with a matching SHA-256 checksum.
+- Verify versions and test installation from the extracted archive before creating a draft.
+- Generate draft release notes from the changelog and keep publication manual.
+
+## 0.5.0
 
 - Add experimental apt-get, dnf and zypper support alongside pacman.
 - Preview package commands and preserve interactive package transactions.

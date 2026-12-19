@@ -99,6 +99,6 @@ Updates verify staged files, save the current installation, replace files indivi
 
 ## Testing and removal
 
-Run `bash tests/test.sh` for offline tests. The manual **Distribution build checks** workflow resolves packages in Debian, Ubuntu, Fedora and openSUSE Tumbleweed containers, then compiles as a regular user. Only these disposable test containers install packages noninteractively. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
+From a source checkout, run `bash tests/test.sh` for offline tests. The installation archive omits development tools and tests. The manual **Distribution build checks** workflow resolves packages in Debian, Ubuntu, Fedora and openSUSE Tumbleweed containers, then compiles as a regular user. Only these disposable test containers install packages noninteractively. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
 
 Restore the game's previous launch options before running `bash uninstall.sh`. It removes the recognized wrapper and both helpers. Profiles, backups, logs, packages and shared bridge components remain available.

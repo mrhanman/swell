@@ -172,7 +172,7 @@ while (( $# )); do
             if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/doctor.py"; fi
             [[ -f $helper ]] || fail 'Missing doctor helper. Run bash install.sh again.'
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
-        --version) echo "SWeLL 0.5.0"; exit ;;
+        --version) echo "SWeLL 0.5.1"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;
