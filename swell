@@ -7,7 +7,7 @@ usage() {
     echo 'Usage: swell [--sdl] [--debug] [--no-profile] [--dry-run] [--] command [args...]'
     echo '       swell --version | --check | --diagnose PID | --diagnose-app APPID'
     echo '       swell --bridge-info | --check-updates [--upstream]'
-    echo '       swell --adopt-bridge | --update-bridge [--upstream] | --rollback-bridge [--dry-run]'
+    echo '       swell --adopt-bridge | --update-bridge [--upstream] [--verbose] | --rollback-bridge [--dry-run]'
     echo '       swell --remove-bridge --dry-run | --remove-bridge --yes'
     echo '       swell --doctor [--app APPID] [--verbose] [--report]'
     echo '       swell --identify | --create-profile PID'
@@ -172,7 +172,7 @@ while (( $# )); do
             if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/doctor.py"; fi
             [[ -f $helper ]] || fail 'Missing doctor helper. Run bash install.sh again.'
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
-        --version) echo "SWeLL 0.4.0"; exit ;;
+        --version) echo "SWeLL 0.5.0"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

@@ -21,7 +21,6 @@ SUBMODULES = {
     "external/Vulkan-Headers": "e3b1eec08173d6b825cd3ac88c885a63b621504a",
 }
 RECEIPT = "swell-sources.json"
-PACKAGES = ("git", "cmake", "ninja", "gcc", "pkgconf", "libx11", "wayland", "vulkan-icd-loader")
 LAYERS = (
     ("wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
     ("steam_overlay_component", "steamoverlayvulkanlayer.so"),
@@ -29,13 +28,94 @@ LAYERS = (
 )
 
 
+VERBOSE = False
+DISTROS = {
+    "arch": "pacman", "cachyos": "pacman",
+    "debian": "apt-get", "ubuntu": "apt-get",
+    "fedora": "dnf",
+    "opensuse-tumbleweed": "zypper", "opensuse-leap": "zypper",
+}
+PACKAGES = {
+    "pacman": "git cmake ninja gcc pkgconf libx11 wayland vulkan-icd-loader",
+    "apt-get": "git cmake ninja-build gcc g++ pkg-config libx11-dev libwayland-dev libwayland-bin libvulkan-dev",
+    "dnf": "git-core cmake ninja-build gcc gcc-c++ pkgconf-pkg-config libX11-devel wayland-devel vulkan-loader-devel",
+    "zypper": "git-core cmake ninja gcc gcc-c++ pkgconf-pkg-config libX11-devel wayland-devel vulkan-devel",
+}
+INSTALL = {
+    "pacman": ("pacman", "-S", "--needed"),
+    "apt-get": ("apt-get", "--no-remove", "install"),
+    "dnf": ("dnf", "install"),
+    "zypper": ("zypper", "install"),
+}
+
+
+def manager():
+    try:
+        info = platform.freedesktop_os_release()
+    except OSError:
+        return None
+    if Path("/run/ostree-booted").exists() or Path("/usr/sbin/transactional-update").exists():
+        return None
+    distro = info.get("ID", "")
+    if distro in DISTROS:
+        return DISTROS[distro]
+    # Preserve support for Arch derivatives with an actual pacman installation.
+    if "arch" in info.get("ID_LIKE", "").split() and shutil.which("pacman"):
+        return "pacman"
+    return None
+
+
+def installed(tool, package):
+    if tool == "pacman":
+        cmd = ["pacman", "-Q", package]
+    elif tool == "apt-get":
+        cmd = ["dpkg-query", "-W", "-f=${db:Status-Status} ${Architecture}", package]
+    else:
+        cmd = ["rpm", "-q", "--qf", "%{ARCH}\\n", package]
+    result = subprocess.run(cmd, text=True, capture_output=True)
+    if result.returncode == 1:
+        return False
+    result.check_returncode()
+    if tool == "apt-get":
+        return result.stdout.strip() in ("installed amd64", "installed all")
+    if tool == "pacman":
+        return True
+    return bool({"x86_64", "noarch"}.intersection(result.stdout.splitlines()))
+
+
+def dependencies(auto):
+    tool = manager()
+    query = {"apt-get": "dpkg-query", "pacman": "pacman"}.get(tool, "rpm")
+    if not tool or not shutil.which(tool) or not shutil.which(query):
+        msg = "Automatic package setup unavailable. Install build tools manually and use --with-bridge."
+        if auto:
+            raise ValueError(msg)
+        print(msg)
+        return []
+    missing = [p for p in PACKAGES[tool].split() if not installed(tool, p)]
+    print("Package manager:", tool)
+    print("Missing packages:", " ".join(missing) or "none")
+    if missing:
+        command = ("sudo", *INSTALL[tool], *missing)
+        print("Package command:", *command, flush=True)
+        if auto:
+            print("Review the package transaction before proceeding.", flush=True)
+            run(*command)
+    return missing
+
+
 def run(*args, **kwargs):
-    subprocess.run(args, check=True, **kwargs)
-
-
-def arch():
-    info = platform.freedesktop_os_release()
-    return bool({"arch", "cachyos"} & {info["ID"], *info.get("ID_LIKE", "").split()})
+    if VERBOSE or args[0] not in ("git", "cmake"):
+        subprocess.run(args, check=True, **kwargs)
+        return
+    with tempfile.TemporaryFile() as log:
+        try:
+            subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, **kwargs)
+        except subprocess.CalledProcessError:
+            log.seek(max(0, log.tell() - 16384))
+            print(log.read().decode(errors="replace"), file=sys.stderr)
+            print("Retry with --verbose for full build output.", file=sys.stderr)
+            raise
 
 
 def elf64(path):
@@ -115,7 +195,8 @@ def clone(url, ref, dest):
     else:
         run("git", "clone", "--depth", "1", "--branch", ref, "--", url, dest)
         actual = revision(dest)
-    print("Source revision:", url, actual, flush=True)
+    if VERBOSE:
+        print("Source revision:", url, actual, flush=True)
     return actual
 
 
@@ -169,7 +250,9 @@ def publish(files, stage, receipt=None):
 
 
 def stage_build(overlay, files, root, selected=None):
+    print("Preparing bridge sources...", flush=True)
     src, vk, vulkan = sources(root, selected)
+    print("Building and verifying 64-bit bridge...", flush=True)
     out = root / "build"
     stage = root / "stage"
     stage.mkdir()
@@ -435,7 +518,10 @@ def main():
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--install-deps", action="store_true")
+    global VERBOSE
+    parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+    VERBOSE = args.verbose
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("Bridge setup currently supports x86-64 Linux only.")
     read_only = args.action in ("bridge-info", "check-updates")
@@ -461,37 +547,34 @@ def main():
     if present:
         if len(present) != len(files):
             raise ValueError("Partial bridge found. No files changed. Inspect missing paths with ./swell --check.")
-        verify(files)
-        if receipt.is_file():
-            print("Recorded sources:", receipt.read_text().strip())
-        else:
-            print("Existing bridge has no SWeLL source record. Revision unknown.")
+        record = inspect_bridge(files)
         print("Existing 64-bit bridge verified. Skipping package installation and build.")
+        print("Recorded revision:", record["bridge"])
+        if args.verbose or args.plan:
+            print("Installation:", record.get("origin", "unmanaged"))
+            if args.verbose and receipt.is_file():
+                print("Recorded sources:", receipt.read_text().strip())
         return
     if os.path.lexists(receipt):
         raise ValueError(f"Orphaned source record. Review {receipt} before rebuilding.")
     if bool(os.getenv("VKROOTS_INCLUDE_DIR")) != bool(os.getenv("VULKAN_HEADERS_INCLUDE_DIR")):
         raise ValueError("Supply both header overrides together.")
     overlay = find_overlay()
-    print("Steam overlay:", overlay)
-    print("Install libraries in", files[0].parent, "and manifests in", files[-1].parent)
-    missing = []
-    if shutil.which("pacman") and arch():
-        missing = [p for p in PACKAGES if subprocess.run(
-            ["pacman", "-Q", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
-        print("Missing Arch packages:", " ".join(missing) or "none")
-    elif args.install_deps:
-        raise ValueError("Automatic package installation requires Arch or CachyOS. Try --with-bridge.")
+    if args.verbose or args.plan:
+        print("Steam overlay:", overlay)
+        print("Libraries:", files[0].parent)
+        print("Manifests:", files[-1].parent)
+    else:
+        print("Steam Vulkan overlay library found.")
+    missing = dependencies(args.install_deps and not args.plan) if args.plan or args.install_deps else []
     if args.plan:
         print("Bridge:", os.getenv("SWELL_BRIDGE_SOURCE") or BRIDGE + " " + (os.getenv("SWELL_BRIDGE_REF") or BRIDGE_COMMIT))
         print("Headers:", "local" if os.getenv("VKROOTS_INCLUDE_DIR") else HEADERS + " " + HEADER_COMMIT)
         if not missing:
             check_tools()
         return
-    if missing and args.install_deps:
-        print("Review pacman's transaction before proceeding.", flush=True)
-        run("sudo", "pacman", "-S", "--needed", *missing)
     check_tools()
+    print("Build tools verified.")
     with tempfile.TemporaryDirectory(prefix="swell-") as tmp:
         build(overlay, files, Path(tmp))
     print("Installed and verified the explicit 64-bit bridge.")

@@ -1,12 +1,12 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.4.0 · Development build
+**Steam Wayland Layer Loader** · 0.5.0 · Development build
 
 SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
 
 ## Try it with one game
 
-1. Run `bash install.sh --plan`. On Arch or CachyOS with native Steam, use `bash install.sh --install-deps` to install missing build packages and set up the 64-bit bridge. See [installation](docs/installation.md) for other options. Verify with `~/.local/bin/swell --check`.
+1. Run `bash install.sh --plan`. On Arch, CachyOS, Debian, Ubuntu, Fedora or openSUSE with native Steam, use `bash install.sh --install-deps` to install missing build packages and set up the 64-bit bridge. See [installation](docs/installation.md) for experimental distro coverage and manual setup. Verify with `~/.local/bin/swell --check`.
 2. In Steam, enable the overlay globally and in the game's properties. Save your current launch options.
 3. For a game with empty launch options, enter `swell %command%`. If you already have options, [keep your arguments](docs/configuration.md).
 4. During gameplay, try Shift+Tab and the controller's Steam button. Check that your game layout activates. Remove the wrapper from Launch Options to undo the change.

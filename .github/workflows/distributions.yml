@@ -1,0 +1,62 @@
+name: Distribution build checks
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:13
+          - ubuntu:24.04
+          - fedora:43
+          - opensuse/tumbleweed:latest
+    steps:
+      - name: Initialize matching Git object format
+        run: |
+          if [[ ${#GITHUB_SHA} == 64 ]]; then
+            git init --object-format=sha256
+            git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          fi
+      - uses: actions/checkout@v6
+        with:
+          clean: false
+          persist-credentials: false
+      - name: Resolve packages and compile in a disposable container
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -i -v "$PWD:/src:ro" -w /src "$IMAGE" bash -eu <<'CHECK'
+          export DEBIAN_FRONTEND=noninteractive
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            install=(apt-get install -y)
+          elif command -v dnf >/dev/null; then
+            install=(dnf install -y)
+          else
+            install=(zypper --non-interactive install)
+          fi
+          "${install[@]}" python3 ca-certificates
+          packages=$(python3 -B -c 'from scripts import bridge as b; print(b.PACKAGES[b.manager()])')
+          read -ra deps <<< "$packages"
+          "${install[@]}" "${deps[@]}"
+          # Run the build as an unprivileged user with a temporary home.
+          python3 -B - <<'PY'
+          import os, tempfile
+          os.setgroups([])
+          os.setgid(1000)
+          os.setuid(1000)
+          os.environ["HOME"] = tempfile.mkdtemp()
+          os.execvp("bash", ["bash", "-euc", """
+          export STEAM_OVERLAY_LIBRARY="$HOME/steamoverlayvulkanlayer.so"
+          echo 'void placeholder(void) {}' | cc -shared -fPIC -x c - -o "$STEAM_OVERLAY_LIBRARY"
+          bash install.sh --plan
+          bash install.sh --install-deps --verbose
+          "$HOME/.local/bin/swell" --check
+          "$HOME/.local/bin/swell" --bridge-info
+          """])
+          PY
+          CHECK

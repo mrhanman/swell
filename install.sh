@@ -2,6 +2,7 @@
 set -eu
 source_dir=''
 bridge=0 packages=0 plan=0
+opts=()
 while (( $# )); do
     case $1 in
         --import)
@@ -9,9 +10,10 @@ while (( $# )); do
             source_dir=$(realpath -- "$2"); shift ;;
         --with-bridge) bridge=1 ;;
         --install-deps) packages=1; bridge=1 ;;
+        --verbose) opts+=(--verbose) ;;
         --plan) plan=1; bridge=1 ;;
         --help|-h)
-            echo 'Usage: bash install.sh [--import DIR] [--with-bridge] [--install-deps] [--plan]'
+            echo 'Usage: bash install.sh [--import DIR] [--with-bridge] [--install-deps] [--plan] [--verbose]'
             echo 'Default: install only SWeLL. --plan checks without writing. --install-deps includes the bridge.'
             exit 0 ;;
         *) echo "Unknown option: $1. Try --help." >&2; exit 2 ;;
@@ -19,12 +21,12 @@ while (( $# )); do
     shift
 done
 if (( bridge )); then
-    if ! command -v python3 >/dev/null; then
-        echo 'Bridge setup needs Python 3. On Arch or CachyOS run sudo pacman -S --needed python' >&2
+    if ! command -v python3 >/dev/null || ! python3 -IB -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+        echo 'Bridge setup requires Python 3.10 or newer as python3. See docs/installation.md.' >&2
         exit 1
     fi
     if (( plan )); then
-        python3 "$(dirname -- "$0")/scripts/bridge.py" --plan
+        python3 -IB "$(dirname -- "$0")/scripts/bridge.py" --plan "${opts[@]}"
         exit
     fi
 fi
@@ -54,9 +56,8 @@ if [[ -e $target || -L $target ]]; then
     fi
 fi
 if (( bridge )); then
-    opts=()
     if (( packages )); then opts+=(--install-deps); fi
-    python3 scripts/bridge.py "${opts[@]}"
+    python3 -IB scripts/bridge.py "${opts[@]}"
 fi
 if [[ -e $target ]]; then
     old=$(mktemp "$bin/swell.backup.XXXXXX")
@@ -87,4 +88,21 @@ install -m644 scripts/bridge.py "$btmp"
 mv -Tf -- "$btmp" "$bridge_helper"
 mv -Tf -- "$htmp" "$helper"
 mv -Tf -- "$tmp" "$target"
-echo "Installed $target"
+printf '\n%s — Installation complete\n' "$("$target" --version)"
+echo "  Wrapper installed at $target"
+echo '  Existing profiles preserved'
+if (( bridge )); then
+    echo '  64-bit Vulkan bridge verified'
+    echo '  Steam Launch Options for a game with no other arguments'
+    if [[ $(type -P swell || true) == "$target" ]]; then
+        echo '    swell %command%'
+    else
+        echo '    "$HOME/.local/bin/swell" %command%'
+    fi
+    echo '  Test Shift+Tab and your controller layout in the game.'
+else
+    echo "  Bridge unchanged. For first-time setup run bash install.sh --plan"
+fi
+echo '  Check your setup with ~/.local/bin/swell --doctor'
+echo
+echo 'Native Wayland. Full Steam Ahead.'

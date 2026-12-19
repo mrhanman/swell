@@ -2,20 +2,38 @@
 
 SWeLL targets native Steam and 64-bit Vulkan games on x86-64 Linux. The bridge uses XWayland for the input proxy. Start Steam at least once so its overlay files are available. Run the commands from the repository root as your regular user.
 
-## Arch and CachyOS
+## First installation
 
-Run `bash install.sh --plan` first. This inspects files and build requirements without downloading, installing or writing profiles. The optional bridge setup requires Python 3.10 or newer. On a minimal system, install Python with `sudo pacman -S --needed python` first.
+Use Python 3.10 or newer as `python3` for bridge setup and diagnostics. Install Python through your distribution first if needed. Launching a game with the wrapper needs only Bash and the usual Linux utilities.
+
+1. Run `bash install.sh --plan` to see what would be installed. This reads the local package database without downloading, writing profiles or invoking sudo.
+2. Run `bash install.sh --install-deps` to offer missing packages and build the pinned bridge. Review the package command and any prompts. Only the package transaction uses sudo. SWeLL does not request automatic confirmation or a system upgrade. The package manager may refresh its own metadata.
+3. Run `~/.local/bin/swell --doctor`. Follow the launch options printed by the installer and test the overlay in a game.
+
+### Package support
+
+| System | Package tool | Build packages |
+| --- | --- | --- |
+| Arch, CachyOS | pacman | `git cmake ninja gcc pkgconf libx11 wayland vulkan-icd-loader` |
+| Debian, Ubuntu | apt-get | `git cmake ninja-build gcc g++ pkg-config libx11-dev libwayland-dev libwayland-bin libvulkan-dev` |
+| Fedora | dnf | `git-core cmake ninja-build gcc gcc-c++ pkgconf-pkg-config libX11-devel wayland-devel vulkan-loader-devel` |
+| openSUSE Tumbleweed, Leap | zypper | `git-core cmake ninja gcc gcc-c++ pkgconf-pkg-config libX11-devel wayland-devel vulkan-devel` |
+
+The non-Arch package lists are experimental. Available package names, compiler versions and Python versions vary by release. Use a conventional writable installation. Automatic setup skips detected OSTree boots and systems with transactional-update. Other Arch derivatives advertising Arch compatibility can use pacman when available.
+
+If a package is unavailable, review your system repositories. For manually provisioned systems use `bash install.sh --with-bridge` after installing Git, CMake, Ninja, C and C++20 compilers, pkg-config, X11 and Wayland development files, wayland-scanner and the Vulkan loader. Diagnostics use awk, GNU grep, xargs and Linux procfs. Install vulkan-tools for the optional vulkaninfo check. Flatpak Steam and 32-bit setup are outside this installer’s scope.
+
+### Other options
 
 | Command | What happens |
 | --- | --- |
-| `bash install.sh` | Install the wrapper and both helpers without building the bridge. Doctor and bridge management require Python 3.10+. |
-| `bash install.sh --with-bridge` | Reuse a verified bridge or build it using installed tools. |
-| `bash install.sh --install-deps` | Include bridge setup and offer to install missing Arch packages through pacman. |
-| `~/.local/bin/swell --check` | Check the five default paths after installation. |
+| `bash install.sh` | Install the wrapper and both helpers. Leave any bridge untouched. |
+| `bash install.sh --with-bridge` | Reuse a verified bridge or build with existing tools. Skip package queries. |
+| `bash install.sh --install-deps --verbose` | Include full Git and CMake output. Package prompts remain visible in both modes. |
+| `swell --update-bridge --verbose` | Show the full build log when updating. |
+| `~/.local/bin/swell --check` | Check the five default bridge paths. |
 
-Only the package transaction invokes sudo. Review pacman's prompt. The installer checks git, cmake, ninja, gcc, pkgconf, libx11, wayland and vulkan-icd-loader. It never refreshes the package database or runs a system upgrade. If a package is unavailable, resolve system package updates normally before retrying.
-
-For other distributions install Git, CMake, Ninja, a C++20 toolchain, pkg-config, the X11 and Wayland development packages, wayland-scanner and the Vulkan loader. Use `--with-bridge`. Diagnostics use awk, GNU grep, xargs and Linux procfs. Flatpak Steam and 32-bit setup are outside this installer’s scope.
+A verified existing bridge skips package setup and compilation even with `--install-deps`. The normal build displays progress and the last 16 KiB of a failing command’s output. Review verbose logs for personal information before sharing them.
 
 ## What gets installed
 
@@ -81,6 +99,6 @@ Updates verify staged files, save the current installation, replace files indivi
 
 ## Testing and removal
 
-Run `bash tests/test.sh` for offline tests. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
+Run `bash tests/test.sh` for offline tests. The manual **Distribution build checks** workflow resolves packages in Debian, Ubuntu, Fedora and openSUSE Tumbleweed containers, then compiles as a regular user. Only these disposable test containers install packages noninteractively. The manual GitHub Actions workflow **Bridge build smoke test** downloads the upstream sources and builds in a temporary home with a placeholder library. It tests compilation and installation only. Test Shift+Tab and controller focus in a real game separately.
 
 Restore the game's previous launch options before running `bash uninstall.sh`. It removes the recognized wrapper and both helpers. Profiles, backups, logs, packages and shared bridge components remain available.

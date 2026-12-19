@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.4.0 — Unreleased
+## 0.5.0 — Unreleased
+
+- Add experimental apt-get, dnf and zypper support alongside pacman.
+- Preview package commands and preserve interactive package transactions.
+- Summarize setup and show launch instructions. Add `--verbose` for Git and CMake output.
+- Add offline package tests and a manual container build workflow.
+
+## 0.4.0
 
 - Inspect bridge revisions and compare them with the bundled pins offline.
 - Adopt an existing bridge without rebuilding it or guessing its source.

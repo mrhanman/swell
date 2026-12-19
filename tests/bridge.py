@@ -76,7 +76,7 @@ class Installer(unittest.TestCase):
         def query(cmd, **kwargs):
             self.assertEqual(cmd[:2], ["pacman", "-Q"])
             return subprocess.CompletedProcess(cmd, int(cmd[2] == "ninja"))
-        with patch.object(b, "arch", return_value=True), patch.object(b.shutil, "which", return_value="tool"), \
+        with patch.object(b, "manager", return_value="pacman"), patch.object(b.shutil, "which", return_value="tool"), \
                 patch.object(subprocess, "run", side_effect=query), patch.object(b, "run") as run, \
                 patch.object(b, "build") as build:
             self.invoke("--plan")
@@ -85,6 +85,28 @@ class Installer(unittest.TestCase):
             self.invoke("--install-deps")
             run.assert_any_call("sudo", "pacman", "-S", "--needed", "ninja")
             build.assert_called_once()
+
+    def test_transaction_abort(self):
+        with patch.object(b, "manager", return_value="apt-get"), patch.object(b.shutil, "which", return_value="ok"), \
+                patch.object(b, "installed", return_value=False), patch.object(b, "build") as build, \
+                patch.object(b, "run", side_effect=subprocess.CalledProcessError(1, "sudo")) as run:
+            self.invoke("--plan", "--install-deps")
+            run.assert_not_called()
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.invoke("--install-deps")
+            build.assert_not_called()
+            self.assertFalse(any(p.exists() for p in self.files))
+
+    def test_existing_bridge_summary(self):
+        b.publish(self.files, self.stage)
+        out = subprocess.check_output(["bash", "install.sh", "--plan", "--verbose"], text=True)
+        self.assertIn("Skipping package installation", out)
+        self.assertFalse((self.root / ".local/bin/swell").exists())
+        if os.geteuid() != 0:
+            out = subprocess.check_output(["bash", "install.sh", "--install-deps"], text=True)
+            self.assertIn("Installation complete", out)
+            self.assertIn("swell", out)
+            self.assertIn("%command%", out)
 
     def test_staged_build(self):
         def fake_cmake(*args, **kw):

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 LAYERS = (
     ("GE front", "wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
     ("Steam component", "steam_overlay_component", "steamoverlayvulkanlayer.so"),
@@ -60,7 +60,8 @@ def system(r):
     except (OSError, KeyError):
         distro = ""
     known = {"arch": "Arch", "cachyos": "CachyOS", "fedora": "Fedora", "ubuntu": "Ubuntu",
-             "debian": "Debian", "bazzite": "Bazzite", "opensuse-tumbleweed": "openSUSE Tumbleweed"}
+             "debian": "Debian", "bazzite": "Bazzite", "opensuse-leap": "openSUSE Leap",
+             "opensuse-tumbleweed": "openSUSE Tumbleweed"}
     r.row("INFO", "Distribution", known.get(distro, "Other or unknown"))
     desktop = os.getenv("XDG_CURRENT_DESKTOP", "").split(":")
     r.row("INFO", "Desktop", next((d for d in desktop if d in
@@ -87,7 +88,7 @@ def system(r):
 def vulkan(r):
     r.section("Vulkan")
     if not shutil.which("vulkaninfo"):
-        r.row("INFO", "Runtime probe", "Optional vulkaninfo unavailable. On Arch install vulkan-tools for this check.")
+        r.row("INFO", "Runtime probe", "Optional vulkaninfo unavailable. Install vulkan-tools for this check.")
         return
     try:
         result = subprocess.run(["vulkaninfo", "--summary"], timeout=8, stdout=subprocess.PIPE,
