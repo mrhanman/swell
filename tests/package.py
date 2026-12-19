@@ -32,6 +32,10 @@ class Release(unittest.TestCase):
         self.assertNotIn("## 0.5.0", notes)
         self.assertEqual(len(list(output.iterdir())), 3)
         _, data, _ = p.inputs(self.root, None)
+        self.assertEqual({n for n in data if n.startswith("examples/")}, {
+            "examples/README.md", "examples/native-sdl.conf", "examples/proton-wayland.conf",
+            "examples/custom-data.conf", "examples/whiterecomp.conf", "examples/renut.conf",
+        })
         self.assertFalse(any(n.startswith(("tests/", ".github/", ".env", "examples/private")) for n in data))
         second = self.root / archive.name
         p.archive(second, data)

@@ -1,6 +1,6 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.6.0-beta.1
+**Steam Wayland Layer Loader** · 0.6.0-beta.2
 
 SWeLL is a Bash wrapper for Steam games that use Vulkan on Wayland. It requests the [GE Wayland overlay bridge](https://github.com/nanomatters/ge-steam-overlay-wayland) in the order needed to put Steam's overlay between the two bridge layers. This can restore Shift+Tab and help Steam Input select the game's controller layout.
 
@@ -15,9 +15,9 @@ The installer builds the bridge from separately downloaded sources. It leaves Va
 Download the matching `.tar.gz` and `.tar.gz.sha256` release assets into one folder. From that folder, verify the archive before extracting it.
 
 ```sh
-sha256sum --check swell-0.6.0-beta.1.tar.gz.sha256 &&
-    tar -xzf swell-0.6.0-beta.1.tar.gz &&
-    cd swell-0.6.0-beta.1
+sha256sum --check swell-0.6.0-beta.2.tar.gz.sha256 &&
+    tar -xzf swell-0.6.0-beta.2.tar.gz &&
+    cd swell-0.6.0-beta.2
 ```
 
 If you cloned the repository, start from its root instead.
@@ -29,7 +29,7 @@ If you cloned the repository, start from its root instead.
 3. For a game with empty launch options, enter `swell %command%`. If you already have options, [keep your arguments](docs/configuration.md).
 4. During gameplay, try Shift+Tab and the controller's Steam button. Check that your game layout activates. Remove the wrapper from Launch Options to undo the change.
 
-No profile is required for the common case. The game must already support Wayland and Vulkan. SWeLL does not install a compositor, replace Steam, or supply Valve's libraries.
+No additional launcher or profile is required. See [example profiles](examples/README.md) for optional per-game settings. The game must already support Wayland and Vulkan. SWeLL does not install a compositor, replace Steam, or supply Valve's libraries.
 
 | I want to… | Start here |
 | --- | --- |

@@ -19,15 +19,15 @@ These are observations from one CachyOS desktop with KDE Plasma on Wayland, AMD 
 | FINAL FANTASY XIII via WhiteRecomp | Linux, original Steam entry, Debug & Profile Tools enabled | Overlay and Steam Input worked |
 | Crimson Desert | Proton with Wayland and HDR enabled | Overlay and Steam Input worked after enabling the per-game overlay |
 | reNut | Direct Linux AppImage launch | Overlay and automatic layout switching worked |
-| reNut via Quiver 4.3.0 | Launch through Quiver shortcut | Renderer preload disappeared before gameplay. Both checks failed |
+| reNut | Steam shortcut through a third-party launcher | Renderer preload disappeared before gameplay. Both checks failed |
 
 ## WhiteRecomp
 
-Review [the example](../examples/whiterecomp.conf) and copy it to the SWeLL profile directory as `292120.conf` only if you intend to replace the original launcher. Check the Quiver install path. Debug tools were required in the tested build. XRC_FRAME_TIME=0 hid its frame display. The preload path must contain no spaces.
+Review [the example](../examples/whiterecomp.conf) and copy it to the SWeLL profile directory as `292120.conf` only if you intend to replace the original launcher. Use the directory containing your own WhiteRecomp executable. Debug tools were required in the tested build. XRC_FRAME_TIME=0 hid its frame display. The preload path must contain no spaces.
 
 ## reNut
 
-Use [the example](../examples/renut.conf) with your shortcut's own ID. Direct launch bypasses Quiver's launch-time cloud save synchronization. Verify your saves before switching launch methods.
+Use [the example](../examples/renut.conf) with your shortcut's own ID. Direct launch may bypass launcher-managed cloud save synchronization. Verify your saves before switching launch methods.
 
 ## Coverage gaps
 

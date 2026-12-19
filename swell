@@ -320,7 +320,7 @@ while (( $# )); do
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
         --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
         --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
-        --version) echo "SWeLL 0.6.0-beta.1"; exit ;;
+        --version) echo "SWeLL 0.6.0-beta.2"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

@@ -52,11 +52,22 @@ bash install.sh
 "$w" --no-profile true
 printf '%s\n' 'args=a b' 'args=$(echo bad)' 'args=' > "$file"
 [[ $("$w" printf '<%s>' first) == '<first><a b><$(echo bad)><>' ]]
-mkdir -p "$HOME/.local/share/Steam/steamrt64" "$HOME/.local/share/com.quiverlauncher.app/apps/FINALFANTASYXIII-WhiteRecomp"
+mkdir -p "$HOME/.local/share/Steam/steamrt64" "$HOME/Games/WhiteRecomp"
 touch "$HOME/.local/share/Steam/steamrt64/gameoverlayrenderer.so"
-cp /bin/true "$HOME/.local/share/com.quiverlauncher.app/apps/FINALFANTASYXIII-WhiteRecomp/WhiteRecompLauncher_linux"
+cp /bin/true "$HOME/Games/WhiteRecomp/WhiteRecompLauncher_linux"
 cp examples/whiterecomp.conf "$HOME/.config/swell/292120.conf"
 SteamAppId=292120 "$w" --dry-run | grep 'Command: ./WhiteRecompLauncher_linux'
+mkdir -p "$HOME/Games/reNut"
+cp /bin/true "$HOME/Games/reNut/renut-x86_64.AppImage"
+cp examples/renut.conf "$file"
+"$w" --dry-run ignored --extra | grep -Fx 'Command: ./renut-x86_64.AppImage'
+cp examples/native-sdl.conf "$file"
+"$w" /bin/bash -c '[[ $SDL_VIDEODRIVER == wayland && $SDL_VIDEO_DRIVER == wayland && $1 == "keep me" ]]' demo "keep me"
+cp examples/proton-wayland.conf "$file"
+env -u PROTON_ENABLE_HDR "$w" /bin/bash -c '[[ $PROTON_ENABLE_WAYLAND == 1 && ! -v PROTON_ENABLE_HDR && $1 == original ]]' demo original
+cp examples/custom-data.conf "$file"
+"$w" /bin/bash -c '[[ $XDG_DATA_HOME == "$HOME/Games/Example Game/data" && $# == 0 ]]'
+echo '[PASS] Five example profiles' >&3
 printf 'cwd=%s\n' "$w" > "$file"
 if "$w" --dry-run true 2>"$root/error"; then exit 1; fi
 grep -F "Did you mean cwd=$HOME/.local/bin?" "$root/error"
@@ -87,7 +98,7 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.6.0-beta.1' ]]
+[[ $("$w" --version) == 'SWeLL 0.6.0-beta.2' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi

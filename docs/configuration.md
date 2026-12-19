@@ -2,6 +2,8 @@
 
 Replace the single Steam placeholder in your launch options with `swell %command%`. For example, `PROTON_ENABLE_WAYLAND=1 %command% -fullscreen` becomes `PROTON_ENABLE_WAYLAND=1 swell %command% -fullscreen`. Keep arguments after the placeholder. SWeLL preserves unrelated explicit layers after its three bridge entries.
 
+See the [five example profiles](../examples/README.md) for optional per-game settings. The example folders are placeholders. No third-party launcher is required.
+
 ## Find a profile
 
 Launch through Steam, then run `swell --identify`. Choose the game PID and run `swell --create-profile PID` while it is open. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.

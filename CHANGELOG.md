@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-beta.2
+
+- Add optional profiles for native SDL games, Proton Wayland and a custom data folder.
+- Use launcher-neutral paths in the WhiteRecomp and reNut examples.
+- Explain when Steam keeps the original command and how to try a profile without overwriting one.
+
 ## 0.6.0-beta.1
 
 - Try the Steam overlay and Steam Input on 64-bit Vulkan games using Wayland. Start with `swell %command%` in one game's Steam Launch Options.
