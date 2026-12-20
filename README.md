@@ -1,16 +1,16 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.6.0-beta.3 (development)
+**Steam Wayland Layer Loader** · 0.6.0-beta.3
 
-[![Public beta](https://img.shields.io/badge/release-v0.6.0--beta.2-007d83)](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
+[![Public beta](https://img.shields.io/badge/release-v0.6.0--beta.3-007d83)](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.3)
 [![Linux wrapper tests](https://github.com/mrhanman/swell/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/mrhanman/swell/actions/workflows/test.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-2463a1)](LICENSE)
 ![Linux x86-64](https://img.shields.io/badge/Linux-x86--64-34475e)
-[![Beta 2 archive downloads](https://img.shields.io/github/downloads/mrhanman/swell/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz)](https://github.com/mrhanman/swell/releases)
+[![Beta 3 archive downloads](https://img.shields.io/github/downloads/mrhanman/swell/v0.6.0-beta.3/swell-0.6.0-beta.3.tar.gz)](https://github.com/mrhanman/swell/releases)
 
 If Shift+Tab does nothing or your controller stays in Desktop mode, SWeLL can help restore the Steam Overlay and Steam Input layouts in 64-bit Vulkan games on Wayland.
 
-**[Download SWeLL 0.6.0-beta.2 for Linux](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz)** · [SHA-256 checksum](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz.sha256) · [Release notes](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
+**[Download SWeLL 0.6.0-beta.3 for Linux](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.3/swell-0.6.0-beta.3.tar.gz)** · [SHA-256 checksum](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.3/swell-0.6.0-beta.3.tar.gz.sha256) · [Release notes](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.3)
 
 Save both files in the same folder, then [verify the download](#verify-a-download).
 
@@ -32,15 +32,15 @@ The installer builds the bridge from separately downloaded sources. It leaves Va
 
 ## Verify a download
 
-For the current public Beta 2 download, run these commands from the download folder.
+Run these commands from the download folder.
 
 ```sh
-sha256sum --check swell-0.6.0-beta.2.tar.gz.sha256 &&
-    tar -xzf swell-0.6.0-beta.2.tar.gz &&
-    cd swell-0.6.0-beta.2
+sha256sum --check swell-0.6.0-beta.3.tar.gz.sha256 &&
+    tar -xzf swell-0.6.0-beta.3.tar.gz &&
+    cd swell-0.6.0-beta.3
 ```
 
-For a locally built Beta 3 archive, use `swell-0.6.0-beta.3.tar.gz.sha256` and the matching archive and directory names. If you cloned the repository, start from its root instead.
+If you cloned the repository, start from its root instead.
 
 ## Try it with one game
 
