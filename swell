@@ -236,7 +236,8 @@ create_profile() {
             printf '%s\n' "# Steam profile $selected" '# Detected paths are optional. Keep commented to use Steam defaults.'
             suggest_path cwd "$(readlink "/proc/$1/cwd" || true)"
             suggest_path exec "$executable"
-            printf '%s\n' '# args=--fullscreen' '# env.NAME=value' '# sdl=wayland'
+            printf '%s\n' '# One literal argument per args= line. Spaces stay inside the argument.' \
+                '# args=--fullscreen' '# args=--skip-intro' '# env.NAME=value' '# sdl=wayland'
         } > "$file"
     ) || fail "Cannot create $file. Existing profiles are never overwritten."
     printf 'Created %s\n' "$file"
@@ -320,7 +321,7 @@ while (( $# )); do
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
         --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
         --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
-        --version) echo "SWeLL 0.6.0-beta.2"; exit ;;
+        --version) echo "SWeLL 0.6.0-beta.3"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
         --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;

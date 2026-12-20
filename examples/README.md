@@ -1,9 +1,11 @@
 # Example game profiles
 
-Start with `swell %command%` in Steam. No separate launcher or profile is required. Use an example only when a game needs extra settings.
+Test the application with its usual Steam launch options first. If it needs help on native Wayland, try `swell %command%`. No separate launcher or profile is required. Use an example only when a game needs extra settings.
 
 | Profile | When to use it | What Steam launches |
 | --- | --- | --- |
+| [Native Qt](native-qt.conf) | Request Wayland for a compatible Qt application such as Eden | Original command |
+| [Native Unity](native-unity.conf) | Request Wayland and Vulkan on supported Unity builds such as Valheim | Original command plus two arguments |
 | [Native SDL](native-sdl.conf) | Request Wayland for an SDL game | Original command |
 | [Proton Wayland](proton-wayland.conf) | Request Wayland on a compatible Proton build, optionally with HDR | Original Proton command |
 | [Custom data folder](custom-data.conf) | Choose where a native application stores data and optionally append a subcommand | Original command |

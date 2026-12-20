@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,41 @@ class Doctor(unittest.TestCase):
         next(self.lib.iterdir()).unlink()
         self.assertIn("Target missing", self.check(status=1))
         self.check("--app", "not-an-id", status=2)
+
+    def test_execution_and_window_clues(self):
+        proc = self.home / "proc"
+        p = proc / "9876543"
+        p.mkdir(parents=True)
+        (p/"comm").write_text("private-game")
+        (p/"environ").write_bytes(b"SteamAppId=123\0")
+        (p/"maps").write_text("a b c d e /private path/libvulkan.so.1\n"
+                              "a b c d e /private path/libqxcb.so\n")
+        for abi, fmt in [(1, "<II"), (2, "<QQ")]:
+            (p/"exe").write_bytes(b"\x7fELF" + bytes([abi, 1]))
+            for state in (0, 1):
+                (p/"auxv").write_bytes(struct.pack(fmt, 23, state) + struct.pack(fmt, 0, 0))
+                self.assertIs(d.secure_execution(p), bool(state))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            d.processes(d.Report(SimpleNamespace(report=True, verbose=True)), "123", proc)
+        report = out.getvalue()
+        self.assertIn("WARN | Execution 1 | AT_SECURE=1", report)
+        self.assertIn("Qt XCB", report)
+        for token in ("9876543", "private", "Layer discovery", "Steam injection"):
+            self.assertNotIn(token, report)
+        for invalid in [b"", b"broken", struct.pack("<QQQQ", 0, 0, 23, 1)]:
+            (p/"auxv").write_bytes(invalid)
+            self.assertIsNone(d.secure_execution(p))
+        with patch.object(Path, "read_bytes", side_effect=PermissionError):
+            self.assertIsNone(d.secure_execution(p))
+        (p/"exe").unlink()
+        self.assertIsNone(d.secure_execution(p))
+
+    def test_backend_uncertainty(self):
+        self.assertIn("Unknown", d.window_hint({b"libwayland-client.so.0", b"libX11.so"}))
+        self.assertIn("Both", d.window_hint({b"libqwayland.so", b"libqxcb.so"}))
+        self.assertIn("Qt Wayland", d.window_hint({b"libqwayland.so", b"libX11.so"}))
+        self.assertIn("Player.log", d.window_hint({b"UnityPlayer.so"}))
 
     def test_process_group(self):
         proc = self.home / "proc"

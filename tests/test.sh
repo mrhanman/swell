@@ -67,7 +67,11 @@ cp examples/proton-wayland.conf "$file"
 env -u PROTON_ENABLE_HDR "$w" /bin/bash -c '[[ $PROTON_ENABLE_WAYLAND == 1 && ! -v PROTON_ENABLE_HDR && $1 == original ]]' demo original
 cp examples/custom-data.conf "$file"
 "$w" /bin/bash -c '[[ $XDG_DATA_HOME == "$HOME/Games/Example Game/data" && $# == 0 ]]'
-echo '[PASS] Five example profiles' >&3
+cp examples/native-qt.conf "$file"
+"$w" /bin/bash -c '[[ $QT_QPA_PLATFORM == wayland && $1 == "keep me" ]]' demo "keep me"
+cp examples/native-unity.conf "$file"
+[[ $("$w" printf '<%s>' "keep me") == '<keep me><-force-wayland><-force-vulkan>' ]]
+echo '[PASS] Seven example profiles' >&3
 printf 'cwd=%s\n' "$w" > "$file"
 if "$w" --dry-run true 2>"$root/error"; then exit 1; fi
 grep -F "Did you mean cwd=$HOME/.local/bin?" "$root/error"
@@ -98,7 +102,7 @@ mid=VK_LAYER_GE_steam_overlay_component_64
 back=VK_LAYER_GE_wayland_steam_overlay_back_64
 actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overlay_64" "$w" printenv VK_INSTANCE_LAYERS)
 [[ $actual == "$front:$mid:$back:OTHER" ]]
-[[ $("$w" --version) == 'SWeLL 0.6.0-beta.2' ]]
+[[ $("$w" --version) == 'SWeLL 0.6.0-beta.3' ]]
 [[ $("$w" --sdl printenv SDL_VIDEO_DRIVER) == wayland ]]
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi

@@ -10,16 +10,32 @@
 
 Containers test package resolution and compilation. They do not exercise the desktop session or the interactive package transaction. Flatpak Steam and 32-bit bridge installation are outside current installer support.
 
-## Game observations
+## Where SWeLL helped
 
-These are observations from one CachyOS desktop with KDE Plasma on Wayland, AMD RADV and native Steam. They cover earlier builds of this wrapper. Retest before marking a release verified.
+These observations come from one CachyOS desktop with KDE Plasma on Wayland, AMD RADV and native Steam. They include earlier wrapper versions and Beta 2. Results depend on the application build, launcher and controller. Try the same game and layout with and without SWeLL before changing other settings.
 
-| Game | Setup | Observed result |
+| Application | Setup | Observed result |
 | --- | --- | --- |
-| FINAL FANTASY XIII via WhiteRecomp | Linux, original Steam entry, Debug & Profile Tools enabled | Overlay and Steam Input worked |
-| Crimson Desert | Proton with Wayland and HDR enabled | Overlay and Steam Input worked after enabling the per-game overlay |
-| reNut | Direct Linux AppImage launch | Overlay and automatic layout switching worked |
-| reNut | Steam shortcut through a third-party launcher | Renderer preload disappeared before gameplay. Both checks failed |
+| Azahar | Vulkan, one window, default Wayland via Steam | Adding `swell %command%` restored the overlay and Steam Input. Two separate windows triggered a Wayland protocol error even outside Steam. |
+| RetroArch | Vulkan, Wayland input, SDL2 controller driver | The Steam button already worked. SWeLL restored Shift+Tab and rear buttons bound to keyboard keys across core switches. The udev controller driver still failed in this test. |
+| reNut | Direct Linux AppImage shortcut | Overlay and automatic layout switching worked with SWeLL. An intermediate launcher dropped the renderer preload in a separate test. |
+| WhiteRecomp | Original FINAL FANTASY XIII entry, Debug & Profile Tools enabled | Overlay and Steam Input worked. See setup below. |
+| RPCS3 | Vulkan, native Wayland | Shift+Tab worked with SWeLL. After editing the layout in Big Picture, the overlay and a rear button mapped to F9 worked. RPCS3 still did not detect gyro or rear buttons directly. The layout change complicates attribution. |
+
+## Optional Wayland setups
+
+If the default setup works, keep it. For users who want native Wayland, first verify gameplay with the same flags without SWeLL.
+
+| Application | Tested Steam launch options | Observed result |
+| --- | --- | --- |
+| Valheim | `swell %command% -force-wayland -force-vulkan` | Default XWayland worked without changes. On native Wayland the Steam button worked, but Shift+Tab and custom bindings needed SWeLL. Both flags also worked as [separate profile entries](../examples/native-unity.conf). |
+| Eden | `QT_QPA_PLATFORM=wayland swell %command%` | On Wayland, SWeLL restored Shift+Tab and controller editing. With the default X11 backend, using SWeLL failed. See the [Qt profile](../examples/native-qt.conf). |
+| Crimson Desert | Proton with Wayland and HDR enabled | Overlay and Steam Input worked with SWeLL after enabling the per-game overlay. The test did not establish whether SWeLL was required. |
+
+## Known limitations
+
+- **PCSX2** — The tested pcsx2-git package had file capabilities and ran with `AT_SECURE=1`. Steam's renderer and bridge layers were absent. A separate unprivileged copy of the same executable with accessible resources worked with SWeLL. Leave package permissions intact.
+- **Dolphin** — The tested build used XWayland. Forcing native Wayland let the UI open but Vulkan surface creation failed when loading a game. Native Wayland overlay support remains unverified.
 
 ## WhiteRecomp
 

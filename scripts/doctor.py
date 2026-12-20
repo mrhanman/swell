@@ -6,10 +6,11 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
-VERSION = "0.6.0-beta.2"
+VERSION = "0.6.0-beta.3"
 LAYERS = (
     ("GE front", "wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
     ("Steam component", "steam_overlay_component", "steamoverlayvulkanlayer.so"),
@@ -236,6 +237,44 @@ def profiles(r, home, app, wrapper):
         r.row("OK", "Profile dry run", f"{valid} passed from the current directory")
 
 
+def secure_execution(p):
+    """Read AT_SECURE for the target ELF ABI. Never assume the host word size."""
+    try:
+        with (p / "exe").open("rb") as src:
+            ident = src.read(6)
+        if len(ident) != 6 or ident[:4] != b"\x7fELF" or ident[5] != 1:
+            return None
+        pair = {1: struct.Struct("<II"), 2: struct.Struct("<QQ")}.get(ident[4])
+        if pair is None:
+            return None
+        data = (p / "auxv").read_bytes()
+    except OSError:
+        return None
+    if len(data) % pair.size:
+        return None
+    for key, value in pair.iter_unpack(data):
+        if key == 0:
+            break
+        if key == 23:  # AT_SECURE
+            return bool(value)
+    return None
+
+
+def window_hint(libs):
+    """Loaded plugins provide clues only. A game can use multiple windows."""
+    wayland = any(lib.startswith(b"libqwayland") and lib.endswith(b".so") for lib in libs)
+    xcb = b"libqxcb.so" in libs
+    if wayland and xcb:
+        return "Both Qt plugins mapped. Check the game window."
+    if xcb:
+        return "Qt XCB plugin mapped. Check for X11 before using SWeLL."
+    if wayland:
+        return "Qt Wayland plugin mapped. Verify the game window."
+    if b"UnityPlayer.so" in libs:
+        return "Unity detected. Check the selected window backend in Player.log."
+    return "Unknown. Check the game log or compositor for the active backend."
+
+
 def processes(r, app, proc=Path("/proc")):
     r.section("Running applications")
     seen = False
@@ -259,14 +298,14 @@ def processes(r, app, proc=Path("/proc")):
             if (env.get(b"SteamAppId") or env.get(b"SteamGameId")) != app.encode():
                 continue
             with (p / "maps").open("rb") as src:
-                libs = {fields[5].rsplit(b"/", 1)[-1] for line in src
-                        if len(fields := line.split(None, 6)) >= 6}
+                libs = {fields[5].removesuffix(b" (deleted)").rsplit(b"/", 1)[-1] for line in src
+                        if len(fields := line.rstrip(b"\n").split(None, 5)) >= 6}
             wanted = env.get(b"VK_INSTANCE_LAYERS", b"").split(b":")
             chain = [f"VK_LAYER_GE_{key}_64".encode() for _, key, _ in LAYERS]
             ordered = any(wanted[i:i+3] == chain for i in range(len(wanted)))
             mapped = [name.encode() in libs for _, _, name in LAYERS]
             matches.append((p.name, any(s.startswith(b"libvulkan.so") for s in libs) or any(mapped),
-                            b"gameoverlayrenderer.so" in libs, ordered, mapped))
+                            b"gameoverlayrenderer.so" in libs, ordered, mapped, secure_execution(p), window_hint(libs)))
         except OSError:
             continue
     r.row("INFO", "Steam process", "Detected" if seen else "Not seen. Start Steam before testing.")
@@ -274,19 +313,26 @@ def processes(r, app, proc=Path("/proc")):
         return
     active = [m for m in matches if m[1]]
     if not active:
-        r.row("WARN", "Game snapshot", "No matching Vulkan process seen. Check --identify during gameplay.")
+        r.row("WARN", "Game snapshot", "No readable matching Vulkan process. Check during gameplay. Restricted processes can be invisible.")
         return
     complete = False
-    for index, (pid, _, renderer, ordered, mapped) in enumerate(active, 1):
+    for index, (pid, _, renderer, ordered, mapped, secure, hint) in enumerate(active, 1):
         r.detail("PID " + pid)
         summary = "Renderer {} · ordered request {} · layers {}/3".format(
             "yes" if renderer else "no", "yes" if ordered else "no", sum(mapped))
         ready = renderer and all(mapped)
         complete |= ready
         r.row("OK" if ready else "INFO", f"Vulkan process {index}", summary)
+        r.row("INFO", f"Window clues {index}", hint)
+        if secure:
+            r.row("WARN", f"Execution {index}", "AT_SECURE=1. Steam preload and layer settings may be ignored.")
+        else:
+            state = "AT_SECURE=0" if secure is False else "AT_SECURE unknown"
+            r.row("INFO", f"Execution {index}", state)
     if complete:
         r.row("INFO", "Live test", "At least one process has all libraries. Test Shift+Tab and the game layout.")
-    else:
+    elif any(m[5] is not True for m in active):
+        active = [m for m in active if m[5] is not True]
         r.row("WARN", "Game snapshot", "No complete process. Verify the game is rendering, then repeat.")
         if any(not m[2] for m in active):
             r.row("INFO", "Steam injection", "Check per-game overlay settings and launcher preload handling.")

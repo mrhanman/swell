@@ -37,3 +37,11 @@ Profiles are checked individually through `--dry-run` from the current directory
 Reports use fixed labels, counts and broad platform details. They omit paths, user names, app IDs, PIDs, executable names, profile values, raw logs and detailed hardware names. Report mode suppresses verbose output and colors. Review before posting and do not append debug logs. Set NO_COLOR to disable terminal colors. Redirected output is plain.
 
 Exit code 0 means no hard failures, including runs with warnings. Code 1 indicates a failed check and 2 means invalid options. Missing files are evaluated at SWeLL's standard paths. Review custom installations before attempting repair.
+
+## Reading live process clues
+
+Match the number on each window and execution row to the corresponding Vulkan process. A mapped Qt plugin is a clue. An X11 proxy or a launcher may coexist with a native Wayland game window. Check the game window in your compositor. For Unity, look for `The selected window backend` in the current Player.log. Loaded Vulkan extensions and client libraries alone cannot establish the active backend.
+
+If input stops responding on X11, remove SWeLL and restore the original launch options. Verify normal controls before retrying. When moving launch flags to a profile, use [one argument per line](configuration.md#multiple-arguments).
+
+Linux [secure execution](https://man7.org/linux/man-pages/man8/ld.so.8.html) can restrict Steam's renderer preload. Doctor checks AT_SECURE for readable matching processes. Unknown means the check was inconclusive. A restricted process may be absent entirely if its environment or mappings cannot be read. Keep protective permissions in place and run Steam and SWeLL as your regular user.

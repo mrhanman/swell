@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0-beta.3
+
+- Explain when SWeLL helps and when to keep a working Steam setup.
+- Document emulator results, input limitations and optional native Wayland setups.
+- Add Qt and Unity profiles and show how to pass multiple arguments.
+- Report secure execution and window backend clues for matching Vulkan processes in `--doctor --app`.
+
 ## 0.6.0-beta.2
 
 - Add optional profiles for native SDL games, Proton Wayland and a custom data folder.

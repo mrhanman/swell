@@ -1,6 +1,6 @@
 # ![SWeLL — Native Wayland. Full Steam Ahead.](assets/brand/banner.svg)
 
-**Steam Wayland Layer Loader** · 0.6.0-beta.2
+**Steam Wayland Layer Loader** · 0.6.0-beta.3 (development)
 
 [![Public beta](https://img.shields.io/badge/release-v0.6.0--beta.2-007d83)](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
 [![Linux wrapper tests](https://github.com/mrhanman/swell/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/mrhanman/swell/actions/workflows/test.yml)
@@ -12,7 +12,15 @@ If Shift+Tab does nothing or your controller stays in Desktop mode, SWeLL can he
 
 **[Download SWeLL 0.6.0-beta.2 for Linux](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz)** · [SHA-256 checksum](https://github.com/mrhanman/swell/releases/download/v0.6.0-beta.2/swell-0.6.0-beta.2.tar.gz.sha256) · [Release notes](https://github.com/mrhanman/swell/releases/tag/v0.6.0-beta.2)
 
-Save both files in the same folder, then [verify the download](#verify-a-download). If the overlay and controller layout already work, keep your current setup.
+Save both files in the same folder, then [verify the download](#verify-a-download).
+
+## Do I need SWeLL?
+
+**If the overlay and your controller layout already work, keep your setup.** Try the game from Steam first. Check Shift+Tab and test a custom binding in gameplay. The Steam button can open the overlay even when keyboard shortcuts and rear buttons fail.
+
+Consider SWeLL if a native Wayland game uses Vulkan and the overlay fails, the controller stays in Desktop mode or a game-specific binding is ignored. In testing, Azahar gained overlay access and layout switching in a single window. In RetroArch, SWeLL restored Shift+Tab and custom keyboard bindings with the SDL2 controller driver.
+
+If the game uses XWayland, leave SWeLL out of its launch options. See [tested setups and limitations](docs/compatibility.md) before opting into native Wayland.
 
 ## Beta scope
 
@@ -24,7 +32,7 @@ The installer builds the bridge from separately downloaded sources. It leaves Va
 
 ## Verify a download
 
-Run these commands from the download folder.
+For the current public Beta 2 download, run these commands from the download folder.
 
 ```sh
 sha256sum --check swell-0.6.0-beta.2.tar.gz.sha256 &&
@@ -32,7 +40,7 @@ sha256sum --check swell-0.6.0-beta.2.tar.gz.sha256 &&
     cd swell-0.6.0-beta.2
 ```
 
-If you cloned the repository, start from its root instead.
+For a locally built Beta 3 archive, use `swell-0.6.0-beta.3.tar.gz.sha256` and the matching archive and directory names. If you cloned the repository, start from its root instead.
 
 ## Try it with one game
 

@@ -15,7 +15,7 @@ EXEC = ("swell", "install.sh", "uninstall.sh")
 FILES = EXEC + (
     "VERSION", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md",
     "scripts/bridge.py", "scripts/doctor.py", "examples/renut.conf", "examples/whiterecomp.conf",
-    "examples/README.md", "examples/native-sdl.conf", "examples/proton-wayland.conf", "examples/custom-data.conf",
+    "examples/README.md", "examples/native-sdl.conf", "examples/native-qt.conf", "examples/native-unity.conf", "examples/proton-wayland.conf", "examples/custom-data.conf",
     "docs/installation.md", "docs/troubleshooting.md", "docs/compatibility.md", "docs/configuration.md",
     "assets/brand/README.md", "assets/brand/banner.svg", "assets/brand/icon.svg",
     "assets/brand/logo-dark.svg", "assets/brand/logo-light.svg", "assets/brand/mono.svg",
