@@ -9,7 +9,7 @@ Test the application with its usual Steam launch options first. If it needs help
 | [Native SDL](native-sdl.conf) | Request Wayland for an SDL game | Original command |
 | [Proton Wayland](proton-wayland.conf) | Request Wayland on a compatible Proton build, optionally with HDR | Original Proton command |
 | [Custom data folder](custom-data.conf) | Choose where a native application stores data and optionally append a subcommand | Original command |
-| [WhiteRecomp](whiterecomp.conf) | Start the native replacement through the FINAL FANTASY XIII entry | Replacement launcher |
+| [WhiteRecomp](whiterecomp.conf) | [Launch the compiled game directly](../docs/compatibility.md#whiterecomp) through the FINAL FANTASY XIII entry | Replacement executable |
 | [reNut](renut.conf) | Start an AppImage directly from a Steam shortcut | Replacement AppImage |
 
 ## Try one profile

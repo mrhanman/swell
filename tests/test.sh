@@ -54,9 +54,10 @@ printf '%s\n' 'args=a b' 'args=$(echo bad)' 'args=' > "$file"
 [[ $("$w" printf '<%s>' first) == '<first><a b><$(echo bad)><>' ]]
 mkdir -p "$HOME/.local/share/Steam/steamrt64" "$HOME/Games/WhiteRecomp"
 touch "$HOME/.local/share/Steam/steamrt64/gameoverlayrenderer.so"
-cp /bin/true "$HOME/Games/WhiteRecomp/WhiteRecompLauncher_linux"
+cp /bin/true "$HOME/Games/WhiteRecomp/WhiteRecomp"
 cp examples/whiterecomp.conf "$HOME/.config/swell/292120.conf"
-SteamAppId=292120 "$w" --dry-run | grep 'Command: ./WhiteRecompLauncher_linux'
+SteamAppId=292120 "$w" --dry-run | grep -Fx 'Command: ./WhiteRecomp'
+grep -Fx 'env.XRC_ALLOW_VK_LAYERS=1' "$HOME/.config/swell/292120.conf"
 mkdir -p "$HOME/Games/reNut"
 cp /bin/true "$HOME/Games/reNut/renut-x86_64.AppImage"
 cp examples/renut.conf "$file"

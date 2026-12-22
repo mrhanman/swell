@@ -13,6 +13,7 @@ Try the game without SWeLL. Check that Steam still shows Stop, the game uses Vul
 | preload=no and renderer=no | Check whether an intermediate launcher removed Steam's LD_PRELOAD. Compare a direct launch if safe for saves. |
 | requested=no and layerEnv=absent | The startup environment lacks VK_INSTANCE_LAYERS. Compare parent and child. |
 | requested=yes but missing front, steam or back | Check manifest visibility inside the runtime. overridePath indicates VK_LAYER_PATH, which takes precedence over VK_ADD_LAYER_PATH. |
+| Overlay sounds play but the image freezes or disappears | Compare launcher and game rows in `swell --diagnose-app APPID`. If both load all three layers, try direct launch where supported. See [WhiteRecomp](compatibility.md#whiterecomp). Multiple loaded stacks alone do not establish a conflict. |
 | All three loaded but no UI | Check renderer=yes, keyboard shortcut, focus, and the game's own overlay settings. |
 
 For a detailed log use `swell --debug %command%` once. Look in `~/.cache/swell-APPID.log` or XDG_CACHE_HOME. Look for the GE front, Steam component and GE back in that order in the instance call stack. Check for surface translation and focus changes. Launchers may redirect child output elsewhere. Remove --debug afterwards.
