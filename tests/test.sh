@@ -31,6 +31,127 @@ grep -Fx "# exec=$(readlink /proc/$pid/exe)" "$file"
 "$w" --diagnose "$pid"
 "$w" --dry-run echo original | grep 'Command: echo original'
 mkdir -p "$HOME/Game Folder" "$HOME/.local/share/vulkan/explicit_layer.d"
+# Profile environment regressions
+failures=0
+check_profile() {
+    if ! "$@"; then
+        echo "[FAIL] $1" >&3
+        failures=$((failures + 1))
+    fi
+}
+unset_debug() {
+    echo 'unset=debug' >"$file"
+    debug=inherited "$w" /bin/bash -c '[[ ! -v debug ]]'
+}
+manifest_collision() {
+    # Leave HOME expansion to the profile parser.
+    # shellcheck disable=SC2016
+    printf '%s\n' 'env.original_data=/some/path' 'env.XDG_DATA_HOME=$HOME/custom' >"$file"
+    "$w" /bin/bash -c '[[ $original_data == /some/path &&
+        $VK_ADD_LAYER_PATH == "$HOME/.local/share/vulkan/explicit_layer.d:/example" ]]'
+}
+internal_names() {
+    cat >"$file" <<'PROFILE'
+env.changes=literal value
+env.entry=last
+env.layers=custom
+env.dry=1
+env.debug=off
+env.SAMPLE=first
+unset=SAMPLE
+env.SAMPLE=
+env.LITERAL=a b=$(false) *
+PROFILE
+    "$w" /bin/bash -c '[[ $changes == "literal value" && $entry == last &&
+        $layers == custom && $dry == 1 && $debug == off && -v SAMPLE && -z $SAMPLE &&
+        $LITERAL == "a b=\$(false) *" ]]'
+}
+effective_preview() {
+    cat >"$file" <<'PROFILE'
+sdl=wayland
+env.VK_INSTANCE_LAYERS=discard
+unset=VK_INSTANCE_LAYERS
+env.VK_INSTANCE_LAYERS=VK_LAYER_TEST_custom
+env.SDL_VIDEO_DRIVER=x11
+unset=SDL_VIDEODRIVER
+env.PRIVATE=secret-marker
+PROFILE
+    local preview
+    preview=$("$w" --dry-run /bin/false) &&
+    [[ $preview != *secret-marker* ]] &&
+    grep -Fx 'Layers: VK_LAYER_TEST_custom' <<<"$preview" &&
+    grep -Fx 'SDL_VIDEO_DRIVER: x11' <<<"$preview" &&
+    grep -Fx 'SDL_VIDEODRIVER: <unset>' <<<"$preview" &&
+    "$w" /bin/bash -c '[[ $VK_INSTANCE_LAYERS == VK_LAYER_TEST_custom &&
+        $SDL_VIDEO_DRIVER == x11 && ! -v SDL_VIDEODRIVER ]]' || return 1
+    printf '%s\n' 'unset=VK_INSTANCE_LAYERS' 'env.SDL_VIDEO_DRIVER=' >>"$file"
+    preview=$("$w" --dry-run /bin/false) &&
+    grep -Fx 'Layers: <unset>' <<<"$preview" &&
+    grep -Fx 'SDL_VIDEO_DRIVER: <empty>' <<<"$preview" &&
+    "$w" /bin/bash -c '[[ ! -v VK_INSTANCE_LAYERS && -v SDL_VIDEO_DRIVER && -z $SDL_VIDEO_DRIVER ]]'
+}
+# A direct interpreter preserves the launch environment even under an alias.
+cat >"$root/probe" <<'PYTHON'
+#!/usr/bin/python3 -I
+import os
+import sys
+
+expected = ["<%s>", "a b", "", "$(false)"]
+errors = []
+if sys.argv[1:] != expected:
+    errors.append(f"expected arguments {expected!r}, got {sys.argv[1:]!r}")
+if "PWD" in os.environ:
+    errors.append("expected PWD to be absent, found it set")
+if os.environ.get("SHLVL") != "42":
+    errors.append(f"expected SHLVL='42', got {os.environ.get('SHLVL')!r}")
+if errors:
+    sys.exit(f"{sys.argv[0]}: " + "; ".join(errors))
+sys.exit(23)  # Check propagation of a distinct nonzero status.
+PYTHON
+chmod +x "$root/probe"
+for alias_name in pr=obe - print=values; do
+    ln -s "$root/probe" "$root/$alias_name"
+done
+run_probe() {
+    local status=0
+    # The last argument must reach the probe as literal text.
+    # shellcheck disable=SC2016
+    PATH="$root:$PATH" "$w" -- "$1" '<%s>' 'a b' '' '$(false)' || status=$?
+    if (( status != 23 )); then
+        printf '%s: expected probe status 23, got %s\n' "$1" "$status" >&3
+        return 1
+    fi
+}
+literal_launch() {
+    cat >"$file" <<'PROFILE'
+env.SDL_VIDEO_DRIVER=private marker
+env.VK_INSTANCE_LAYERS=/private/marker
+env.child=child value
+env.changed=changed value
+env.assignments=assignment value
+unset=removals
+unset=PWD
+env.SHLVL=42
+PROFILE
+    local preview
+    preview=$("$w" --dry-run /bin/false) &&
+    [[ $preview != *marker* ]] &&
+    run_probe "$root/print=values" &&
+    "$w" /bin/bash -c '[[ $child == "child value" && $changed == "changed value" &&
+        $assignments == "assignment value" && ! -v removals &&
+        $SDL_VIDEO_DRIVER == "private marker" && $VK_INSTANCE_LAYERS == /private/marker ]]'
+}
+printf '%s\n' 'unset=PWD' 'env.SHLVL=42' >"$file"
+check_profile run_probe probe
+check_profile run_probe pr=obe
+check_profile run_probe -
+check_profile literal_launch
+check_profile unset_debug
+check_profile manifest_collision
+check_profile internal_names
+check_profile effective_preview
+(( failures == 0 )) || exit 1
+echo '[PASS] Profile environment regressions' >&3
 cat >"$file" <<'PROFILE'
 cwd=~/Game Folder
 env.XDG_DATA_HOME=$HOME/data
@@ -50,7 +171,11 @@ bash install.sh
 "$w" --dry-run ignored | grep 'Command: ./demo --fullscreen'
 "$w" ignored
 "$w" --no-profile true
+# Write literal command substitution text to the profile.
+# shellcheck disable=SC2016
 printf '%s\n' 'args=a b' 'args=$(echo bad)' 'args=' > "$file"
+# Expect the literal text back from the launcher.
+# shellcheck disable=SC2016
 [[ $("$w" printf '<%s>' first) == '<first><a b><$(echo bad)><>' ]]
 mkdir -p "$HOME/.local/share/Steam/steamrt64" "$HOME/Games/WhiteRecomp"
 touch "$HOME/.local/share/Steam/steamrt64/gameoverlayrenderer.so"
@@ -76,6 +201,8 @@ echo '[PASS] Seven example profiles' >&3
 printf 'cwd=%s\n' "$w" > "$file"
 if "$w" --dry-run true 2>"$root/error"; then exit 1; fi
 grep -F "Did you mean cwd=$HOME/.local/bin?" "$root/error"
+# Leave HOME expansion to the profile parser.
+# shellcheck disable=SC2016
 printf '%s\n' 'env.XDG_DATA_HOME=$HOME/data' 'args=--fullscreen' > "$file"
 (cd "$HOME/Game Folder" && "$w" ./demo)
 mkdir -p "$root/previous"

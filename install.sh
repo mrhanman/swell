@@ -97,6 +97,8 @@ if (( bridge )); then
     if [[ $(type -P swell || true) == "$target" ]]; then
         echo '    swell %command%'
     else
+        # Print the literal HOME reference for Steam to expand.
+        # shellcheck disable=SC2016
         echo '    "$HOME/.local/bin/swell" %command%'
     fi
     echo '  Test Shift+Tab and your controller layout in the game.'

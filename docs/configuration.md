@@ -36,4 +36,8 @@ One setting per line. Start comments with # in column one. Use no shell quotes o
 
 Paths in cwd, exec and env values support leading `~/`, `$HOME/`, `$DATA/` and `$STEAM/`. DATA uses XDG_DATA_HOME or ~/.local/share. STEAM uses STEAM_ROOT or ~/.local/share/Steam. Arguments are always literal. A custom XDG_DATA_HOME can hide manifests. SWeLL adds the original explicit directory when present unless VK_LAYER_PATH overrides discovery.
 
+SWeLL applies `env.` and `unset` lines in file order after the Vulkan and SDL defaults. The last directive for each name wins. For example, `env.SDL_VIDEO_DRIVER=` sets an empty value, while `unset=SDL_VIDEO_DRIVER` removes the variable. These directives affect only the child environment. An explicit `VK_INSTANCE_LAYERS` assignment replaces the entire default list. Manifest discovery uses the resulting data and layer paths.
+
+Dry runs show the SDL request separately from the effective SDL drivers and Vulkan layers. `<unset>` means absent, `<empty>` means present but empty, and `<set>` hides values outside the recognized driver names or Vulkan layer list format. Command arguments and local paths remain visible. Avoid storing secrets in profiles because environment assignments can briefly appear in the argument list of GNU `env`.
+
 Preview without launching using `env SteamAppId=123 swell --dry-run /path/to/game`. Replace 123 and the command. Use `swell --no-profile %command%` to test the bridge alone, or `swell --sdl %command%` for a game that supports SDL Wayland.
