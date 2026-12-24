@@ -123,8 +123,12 @@ FISH
             ;;
         bash|zsh)
             if [[ $1 == zsh ]]; then
+                # Generate literal Zsh expressions for completion time.
+                # shellcheck disable=SC2016
                 printf '%s\n' '_swell() {' '    set -- "${words[@]:1:$((CURRENT-2))}"'
             else
+                # Generate literal Bash expressions for completion time.
+                # shellcheck disable=SC2016
                 printf '%s\n' '_swell() {' '    COMPREPLY=(); set -- "${COMP_WORDS[@]:1:COMP_CWORD-1}"'
             fi
             printf "    local choices='%s' arg\n" "$all"
@@ -203,6 +207,8 @@ identify() {
 }
 suggest_path() {
     local key=$1 target=$2
+    # Write a literal ~/ prefix into the suggested profile.
+    # shellcheck disable=SC2088
     case $target in
         ''|*/.mount_*|*' (deleted)'|*$'\n'*|*$'\r'*|/memfd:*|/proc/*) return 0 ;;
         "$HOME"/*) target="~/${target#"$HOME"/}" ;;
@@ -344,6 +350,8 @@ changes=()
 extra_args=()
 # Profiles are data. Expand only the documented leading path tokens.
 expand_path() {
+    # Match literal profile tokens before expanding their paths.
+    # shellcheck disable=SC2016,SC2088
     case $1 in
         '~'|'$HOME') value="$HOME" ;;
         '~/'*|'$HOME/'*) value="$HOME/${1#*/}" ;;
@@ -422,34 +430,88 @@ done
 export VK_INSTANCE_LAYERS="$layers"
 export DISABLE_VK_LAYER_VALVE_steam_overlay_1=1
 export WINE_WAYLAND_STEAM_OVERLAY_LAYER=1
-if (( debug && !dry )); then
-    printf 'GameID: %s\nExecutable: %s\nLayers: %s\n' "${SteamGameId:-unknown}" "$1" "$layers"
-    check_files || echo 'Some default bridge files missing. Custom locations may still work.'
+# Seed only the fields needed for launch decisions and diagnostics.
+# Missing keys and keys with empty values have distinct meanings.
+declare -A child=() changed=()
+for name in HOME XDG_DATA_HOME VK_LAYER_PATH VK_ADD_LAYER_PATH LD_PRELOAD \
+            VK_INSTANCE_LAYERS SDL_VIDEODRIVER SDL_VIDEO_DRIVER; do
+    if [[ -v $name ]]; then child[$name]=${!name}; fi
+done
+original_data=${XDG_DATA_HOME:-$HOME/.local/share}
+for entry in "${changes[@]}"; do
+    name=${entry%%=*}
+    changed[$name]=1
+    if [[ $entry == *=* ]]; then
+        child[$name]=${entry#*=}
+    else
+        unset 'child[$name]'
+    fi
+done
+
+# A game-specific data directory can hide the user's Vulkan manifests.
+manifest_dir=$original_data/vulkan/explicit_layer.d
+game_data=${child[XDG_DATA_HOME]:-${child[HOME]:-}/.local/share}
+add_path=${child[VK_ADD_LAYER_PATH]-}
+if [[ $game_data != "$original_data" && -d $manifest_dir ]]; then
+    if [[ -n ${child[VK_LAYER_PATH]-} ]]; then
+        if (( debug && !dry )); then echo 'VK_LAYER_PATH overrides manifest discovery. Verify the bridge is visible.'; fi
+    elif [[ :$add_path: != *":$manifest_dir:"* ]]; then
+        child[VK_ADD_LAYER_PATH]="$manifest_dir${add_path:+:$add_path}"
+        changed[VK_ADD_LAYER_PATH]=1
+    fi
 fi
+
+# Never print arbitrary profile values or loader paths.
+show_field() {
+    local field=$1 label=$2 current=${child[$1]-}
+    if [[ ! ${child[$field]+present} ]]; then
+        current='<unset>'
+    elif [[ -z $current ]]; then
+        current='<empty>'
+    elif [[ $field == VK_INSTANCE_LAYERS ]]; then
+        [[ $current =~ ^VK_LAYER_[a-zA-Z0-9_]+(:VK_LAYER_[a-zA-Z0-9_]+)*$ ]] || current='<set>'
+    else
+        case $current in
+            wayland|x11|dummy|offscreen|kmsdrm) ;;
+            *) current='<set>' ;;
+        esac
+    fi
+    printf '%s: %s\n' "$label" "$current"
+}
 if (( dry )); then
-    printf 'SDL Wayland requested: %s\nLayers: %s\nCommand:' "$sdl" "$layers"
+    printf 'SDL Wayland requested: %s\n' "$sdl"
+    show_field VK_INSTANCE_LAYERS Layers
+    show_field SDL_VIDEODRIVER SDL_VIDEODRIVER
+    show_field SDL_VIDEO_DRIVER SDL_VIDEO_DRIVER
+    printf 'Command:'
     printf ' %q' "$@"
     printf '\n'
     exit 0
 fi
-original_data=${XDG_DATA_HOME:-$HOME/.local/share}
-for entry in "${changes[@]}"; do
-    if [[ $entry == *=* ]]; then export "$entry"; else unset "$entry"; fi
-done
-# A game-specific data directory can hide the user's Vulkan manifests.
-manifest_dir=$original_data/vulkan/explicit_layer.d
-if [[ ${XDG_DATA_HOME:-$HOME/.local/share} != "$original_data" && -d $manifest_dir ]]; then
-    if [[ -n ${VK_LAYER_PATH:-} ]]; then
-        if (( debug )); then echo 'VK_LAYER_PATH overrides manifest discovery. Verify the bridge is visible.'; fi
-    elif [[ :${VK_ADD_LAYER_PATH:-}: != *":$manifest_dir:"* ]]; then
-        export VK_ADD_LAYER_PATH="$manifest_dir${VK_ADD_LAYER_PATH:+:$VK_ADD_LAYER_PATH}"
-    fi
-fi
 if (( debug )); then
-    if [[ ${LD_PRELOAD:-} == *gameoverlayrenderer.so* ]]; then
+    printf 'GameID: %s\nExecutable: %s\n' "${SteamGameId:-unknown}" "$1"
+    show_field VK_INSTANCE_LAYERS Layers
+    check_files || echo 'Some default bridge files missing. Custom locations may still work.'
+    if [[ ${child[LD_PRELOAD]-} == *gameoverlayrenderer.so* ]]; then
         echo 'Steam renderer requested in LD_PRELOAD before launch. Verify the game with --diagnose PID.'
     else
         echo 'Steam renderer absent from LD_PRELOAD before launch.'
     fi
 fi
-exec "$@"
+
+if (( ! ${#changed[@]} )); then exec -- "$@"; fi
+removals=()
+assignments=()
+for name in "${!changed[@]}"; do
+    if [[ ${child[$name]+present} ]]; then
+        assignments+=("$name=${child[$name]}")
+    else
+        removals+=(-u "$name")
+    fi
+done
+# Shield '=' and '-' from env's operand parsing. nice -n 0 execs the
+# command without changing priority or reinitializing shell variables.
+if [[ $1 == *=* || $1 == - ]]; then
+    set -- /usr/bin/nice -n 0 -- "$@"
+fi
+exec /usr/bin/env "${removals[@]}" -- "${assignments[@]}" "$@"
