@@ -90,6 +90,38 @@ PROFILE
     grep -Fx 'SDL_VIDEO_DRIVER: <empty>' <<<"$preview" &&
     "$w" /bin/bash -c '[[ ! -v VK_INSTANCE_LAYERS && -v SDL_VIDEO_DRIVER && -z $SDL_VIDEO_DRIVER ]]'
 }
+# A direct interpreter preserves the launch environment even under an alias.
+cat >"$root/probe" <<'PYTHON'
+#!/usr/bin/python3 -I
+import os
+import sys
+
+expected = ["<%s>", "a b", "", "$(false)"]
+errors = []
+if sys.argv[1:] != expected:
+    errors.append(f"expected arguments {expected!r}, got {sys.argv[1:]!r}")
+if "PWD" in os.environ:
+    errors.append("expected PWD to be absent, found it set")
+if os.environ.get("SHLVL") != "42":
+    errors.append(f"expected SHLVL='42', got {os.environ.get('SHLVL')!r}")
+if errors:
+    sys.exit(f"{sys.argv[0]}: " + "; ".join(errors))
+sys.exit(23)  # Check propagation of a distinct nonzero status.
+PYTHON
+chmod +x "$root/probe"
+for alias_name in pr=obe - print=values; do
+    ln -s "$root/probe" "$root/$alias_name"
+done
+run_probe() {
+    local status=0
+    # The last argument must reach the probe as literal text.
+    # shellcheck disable=SC2016
+    PATH="$root:$PATH" "$w" -- "$1" '<%s>' 'a b' '' '$(false)' || status=$?
+    if (( status != 23 )); then
+        printf '%s: expected probe status 23, got %s\n' "$1" "$status" >&3
+        return 1
+    fi
+}
 literal_launch() {
     cat >"$file" <<'PROFILE'
 env.SDL_VIDEO_DRIVER=private marker
@@ -98,32 +130,21 @@ env.child=child value
 env.changed=changed value
 env.assignments=assignment value
 unset=removals
+unset=PWD
+env.SHLVL=42
 PROFILE
     local preview
-    # Pass and compare literal command substitution text.
-    # shellcheck disable=SC2016
     preview=$("$w" --dry-run /bin/false) &&
     [[ $preview != *marker* ]] &&
-    ln -s /usr/bin/printf "$root/print=values" &&
-    [[ $("$w" "$root/print=values" '<%s>' 'a b' '' '$(false)') == '<a b><><$(false)>' ]] &&
+    run_probe "$root/print=values" &&
     "$w" /bin/bash -c '[[ $child == "child value" && $changed == "changed value" &&
         $assignments == "assignment value" && ! -v removals &&
         $SDL_VIDEO_DRIVER == "private marker" && $VK_INSTANCE_LAYERS == /private/marker ]]'
 }
-probe_environment() {
-    local probe=$1 result status=0
-    ln -s /usr/bin/printenv "$root/$probe" || return 1
-    printf '%s\n' 'unset=PWD' 'env.SHLVL=42' >"$file"
-    result=$(PATH="$root:$PATH" "$w" -- "$probe" SHLVL PWD) || status=$?
-    # printenv prints SHLVL and returns 1 because PWD is absent.
-    if [[ $result != 42 || $status != 1 ]]; then
-        printf 'Unexpected SHLVL or PWD for %s (status %s)\n' "$probe" "$status" >&3
-        return 1
-    fi
-}
-check_profile probe_environment probe
-check_profile probe_environment pr=obe
-check_profile probe_environment -
+printf '%s\n' 'unset=PWD' 'env.SHLVL=42' >"$file"
+check_profile run_probe probe
+check_profile run_probe pr=obe
+check_profile run_probe -
 check_profile literal_launch
 check_profile unset_debug
 check_profile manifest_collision
