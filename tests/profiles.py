@@ -1,11 +1,16 @@
 """Offline profile discovery, inventory and import regressions."""
+import errno
 import os
+import sys
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 WRAPPER = Path(__file__).resolve().parents[1] / "swell"
+sys.path.insert(0, str(WRAPPER.parent))
+from scripts import profiles
 
 
 class Profiles(unittest.TestCase):
@@ -25,6 +30,291 @@ class Profiles(unittest.TestCase):
 
     def launch(self, **env):
         return self.command("/usr/bin/printf", "%s", **env)
+
+    def game_pid(self, **env):
+        child = subprocess.Popen(["sleep", "60"], cwd=self.home, env={**self.env, **env})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.terminate)
+        return str(child.pid)
+
+    def test_creation_preview(self):
+        pid = self.game_pid()
+        before = list(self.home.rglob("*"))
+        result = self.command("--dry-run", "--create-profile", pid,
+                              XDG_CONFIG_HOME=str(self.home / "missing/tree"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.home.rglob("*")), before)
+        self.assertIn("Would create", result.stdout)
+        for config in (self.home / "missing/tree", self.home / ".config"):
+            out = self.ok("--dry-run", "--create-profile", pid, "--name", "A $(touch BAD)",
+                          XDG_CONFIG_HOME=str(config))
+            self.assertIn("Would create", out)
+            self.assertEqual(list(self.home.rglob("*")), before)
+        self.numeric.write_text("original")
+        before = list(self.home.rglob("*"))
+        self.reject("--dry-run", "--create-profile", pid)
+        self.ok("--dry-run", "--rename-profile", "123", "A $(touch BAD)")
+        self.assertEqual(list(self.home.rglob("*")), before)
+        self.assertEqual(self.numeric.read_text(), "original")
+
+    def ok(self, *args, **env):
+        result = self.command(*args, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def reject(self, *args, **env):
+        result = self.command(*args, **env)
+        self.assertEqual(result.returncode, 1, (args, result))
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stderr
+
+    def test_management_arguments(self):
+        pid = self.game_pid()
+        create = ("--create-profile", pid)
+        rename = ("--rename-profile", "123")
+        for args in [create[:1], rename[:1], rename, (*create, "A"), (*create, "--numeric"),
+                     (*create, "--name"), (*create, "--name", "--dry-run"),
+                     (*create, "--name", "--"), (*create, "--name", "A", "--name", "B"),
+                     (*rename, "--"), (*rename, "--unknown"), (*rename, "--numeric", "A"),
+                     (*rename, "A", "--dry-run"), (*create, "--dry-run")]:
+            self.reject(*args)
+        for flags in [("--debug",), ("--sdl",), ("--no-profile",), ("--dry-run", "--dry-run")]:
+            self.reject(*flags, *create)
+            self.reject(*flags, *rename, "A")
+        self.assertEqual(os.listdir(self.folder), [])
+        self.numeric.touch()
+        for ident in ("", "0", "001", "１２３", "-123", "1.2", "123\n"):
+            self.assertIn("ASCII", self.reject("--rename-profile", ident, "A"))
+        for name in ("", ".bad", " bad", "bad ", "bad\n", "x\033", "x\u202e", "a/b",
+                     "x\udcff", "\u00a0x", "-Game"):
+            self.reject(*rename, name)
+            self.numeric.unlink()
+            self.reject(*create, "--name", name)
+            self.numeric.touch()
+
+    def test_management_bashopts(self):
+        self.check_management_nocasematch(BASHOPTS="nocasematch")
+
+    def test_management_bash_env(self):
+        hook = self.home / "startup"
+        hook.write_text("shopt -s nocasematch\nexport BASHOPTS\n")
+        self.check_management_nocasematch(BASH_ENV=str(hook))
+
+    def check_management_nocasematch(self, **env):
+        pid = self.game_pid(SteamAppId="456")
+        create = ("--create-profile", pid, "--name", "Example")
+        rename = ("--rename-profile", "123", "Test Game")
+        self.numeric.write_text("# original")
+
+        def snapshot():
+            return {p.name: p.read_bytes() for p in self.folder.iterdir()}
+
+        before = snapshot()
+        for args in [("--CREATE-PROFILE", "123", "Unexpected"),
+                     ("--Rename-Profile", "123", "Unexpected"),
+                     ("--Create-Profile", pid), ("--create-profile", pid, "--Name", "A"),
+                     ("--rename-profile", "123", "A", "B"),
+                     ("--DRY-RUN", *create), ("--Dry-Run", *rename),
+                     ("--dry-run", "--RENAME-PROFILE", "123", "A")]:
+            result = self.command(*args, **env)
+            self.assertEqual(snapshot(), before, (args, result.returncode))
+            self.assertNotEqual(result.returncode, 0, args)
+        for args in (create, rename):
+            self.ok("--dry-run", *args, **env)
+            self.assertEqual(snapshot(), before)
+        self.ok(*create, **env)
+        (self.folder / "Example - 456.conf").unlink()
+        self.ok(*rename, **env)
+        self.reject("--rename-profile", "123", "--Numeric", **env)
+        self.assertEqual(self.named.read_text(), "# original")
+        self.ok("--rename-profile", "123", "--numeric", **env)
+        self.assertEqual(snapshot(), before)
+        self.ok("/bin/bash", "-c", "shopt -q nocasematch", **env)
+
+    def test_python_free(self):
+        pid = self.game_pid()
+        tools = self.home / "bin"
+        tools.mkdir()
+        for name in "readlink xargs grep getconf mkdir mktemp ln rm chmod env nice".split():
+            (tools / name).symlink_to("/usr/bin/" + name)
+        env = dict(PATH=str(tools))
+        self.assertIn(pid + "\t123.conf", self.ok("--identify", **env))
+        self.ok("--create-profile", pid, **env)
+        template = self.numeric.read_bytes()
+        self.assertIn(b"# Steam profile 123", template)
+        self.assertEqual(self.numeric.stat().st_mode & 0o777, 0o600)
+        self.numeric.unlink()
+        name = "日本語 🎮 - $(touch BAD) * [x] `id` $HOME ; & '"
+        self.ok("--create-profile", pid, "--name", name, **env)
+        path = self.folder / f"{name} - 123.conf"
+        self.assertEqual(path.read_bytes(), template)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.ok("/bin/true", **env)
+        self.assertFalse((self.home / "BAD").exists())
+        self.reject("--rename-profile", "123", "--numeric", **env)
+
+    def test_filename_limits(self):
+        pid = self.game_pid()
+        limit = os.pathconf(self.folder, "PC_NAME_MAX") - len(" - 123.conf")
+        for unit in ("a", "遊"):
+            count, extra = divmod(limit, len(unit.encode()))
+            name = unit * count + "x" * extra
+            create = ("--create-profile", pid, "--name")
+            for flags in [(), ("--dry-run",)]:
+                self.assertIn("long", self.reject(*flags, *create, name + "x"))
+            self.ok(*create, name)
+            self.assertTrue((self.folder / f"{name} - 123.conf").exists())
+            self.ok("--rename-profile", "123", "--numeric")
+            self.assertIn("long", self.reject("--rename-profile", "123", name + "x"))
+            self.ok("--rename-profile", "123", name)
+            (self.folder / f"{name} - 123.conf").unlink()
+
+    def test_publication(self):
+        pid = self.game_pid()
+        env = dict(PATH=f"{self.home}:/usr/bin", DEST=str(self.numeric))
+        link = self.home / "ln"
+        for action in ('printf keep > "$DEST"', '/bin/ln -s "$HOME" "$DEST"',
+                       '/bin/ln -s missing "$DEST"', 'mkdir "$DEST"', 'mkfifo "$DEST"', 'exit 1'):
+            with self.subTest(action=action):
+                link.write_text(f'#!/bin/bash -e\n{action}\nexec /bin/ln "$@"\n')
+                link.chmod(0o700)
+                self.reject("--create-profile", pid, **env)
+                if action == "exit 1":
+                    self.assertEqual(os.listdir(self.folder), [])
+                    continue
+                self.assertEqual(os.listdir(self.folder), ["123.conf"])
+                if action.startswith("mkdir"):
+                    self.numeric.rmdir()
+                    continue
+                if action.startswith("printf"):
+                    self.assertEqual(self.numeric.read_text(), "keep")
+                elif action.startswith("/bin"):
+                    self.assertEqual(str(self.numeric.readlink()), "missing" if "missing" in action else str(self.home))
+                else:
+                    self.assertTrue(self.numeric.is_fifo())
+                self.numeric.unlink()
+        link.unlink()
+        # Fail a middle template write, allowing later printf calls to succeed.
+        hook = self.home / "hook"
+        hook.write_text('printf() { if [[ $1 == "# %s=%s"* ]]; then builtin printf partial; return 1; fi; builtin printf "$@"; }\n')
+        self.reject("--create-profile", pid, BASH_ENV=str(hook))
+        self.assertEqual(os.listdir(self.folder), [])
+        # A different name can reserve the same ID while the template is written.
+        hook.write_text('printf() { builtin printf "$@"; if [[ $1 == "# %s=%s"* ]]; then : > "$DEST"; fi; }\n')
+        self.reject("--create-profile", pid, BASH_ENV=str(hook), DEST=str(self.named))
+        self.assertEqual(os.listdir(self.folder), [self.named.name])
+
+    def test_transitions(self):
+        ident = "9" * 70
+        pid = self.game_pid(SteamAppId="", SteamGameId=ident)
+        self.ok("--create-profile", pid, "--name", "--", "--dry-run")
+        path = self.folder / f"--dry-run - {ident}.conf"
+        path.write_bytes(b"invalid-directive=\xff")
+        path.chmod(0o000)
+        original = path.stat()
+        rename = ("--rename-profile", ident)
+        for args, base in [(("--", "--numeric"), "--numeric - "), (("--numeric",), ""),
+                           (("Test Game",), "Test Game - ")]:
+            target = self.folder / f"{base}{ident}.conf"
+            before = path.stat()
+            self.assertIn("Would rename", self.ok("--dry-run", *rename, *args))
+            self.assertEqual(path.stat().st_ctime_ns, before.st_ctime_ns)
+            self.assertFalse(target.exists())
+            self.ok(*rename, *args)
+            self.assertFalse(path.exists())
+            path = target
+            current = path.stat()
+            self.assertEqual(current[:6], original[:6])
+            for flags in [(), ("--dry-run",)]:
+                self.assertIn("No changes", self.ok(*flags, *rename, *args))
+                self.assertEqual(path.stat().st_ctime_ns, current.st_ctime_ns)
+            self.assertEqual(os.listdir(self.folder), [path.name])
+        path.chmod(0o600)
+        self.assertEqual(path.read_bytes(), b"invalid-directive=\xff")
+
+    def test_sources(self):
+        pid = self.game_pid()
+        rename = ("--rename-profile", "123", "--numeric")
+        self.reject(*rename)
+        for kind in ("unsafe", "fifo", "directory", "link", "dangling", "duplicate"):
+            path = self.folder / ".hidden - 123.conf" if kind == "unsafe" else self.numeric
+            if kind == "fifo":
+                os.mkfifo(path)
+            elif kind == "directory":
+                path.mkdir()
+            elif kind in ("link", "dangling"):
+                path.symlink_to(WRAPPER if kind == "link" else "missing")
+            else:
+                path.touch()
+            if kind == "duplicate":
+                self.named.symlink_to("missing")
+            before = list(self.home.rglob("*"))
+            for flags in [(), ("--dry-run",)]:
+                self.reject(*flags, *rename)
+                self.reject(*flags, "--create-profile", pid, "--name", "Other")
+            self.assertEqual(list(self.home.rglob("*")), before)
+            if kind == "directory":
+                path.rmdir()
+            else:
+                path.unlink()
+            if kind == "duplicate":
+                self.named.unlink()
+
+    def test_management_access(self):
+        pid = self.game_pid(SteamAppId="456")
+        self.numeric.touch()
+        for mode in (0o300, 0o600, 0o500):
+            self.folder.chmod(mode)
+            try:
+                if os.access(self.folder, os.R_OK | os.W_OK | os.X_OK):
+                    self.skipTest("Directory mode restrictions bypassed")
+                for flags in [(), ("--dry-run",)]:
+                    self.reject(*flags, "--rename-profile", "123", "Other")
+                    self.reject(*flags, "--create-profile", pid)
+            finally:
+                self.folder.chmod(0o700)
+
+    def test_source_replacement(self):
+        self.numeric.touch()
+        def swap():
+            self.numeric.rename(self.home / "saved")
+            self.numeric.write_text("replacement")
+        with patch.object(profiles, "load_rename", swap), self.assertRaisesRegex(SystemExit, "changed"):
+            profiles.rename_profile(self.folder, self.numeric.name, self.named.name, False)
+        self.assertEqual(self.numeric.read_text(), "replacement")
+        self.assertFalse(self.named.exists())
+
+    def test_missing_ctypes(self):
+        self.numeric.touch()
+        with patch.dict(sys.modules, ctypes=None):
+            self.assertEqual(len(profiles.inventory(self.folder)), 1)
+            with self.assertRaisesRegex(SystemExit, "ctypes"):
+                profiles.rename_command(str(self.folder), self.numeric.name, self.named.name, "0")
+        self.assertTrue(self.numeric.exists())
+
+    def test_atomic_rename(self):
+        self.numeric.write_text("original")
+        real = profiles.rename_noreplace
+        for collision in ("file", "link", "unsupported"):
+            def late(*args):
+                if collision == "unsupported":
+                    raise OSError(errno.EOPNOTSUPP, "unsupported")
+                if collision == "file":
+                    self.named.write_text("keep")
+                else:
+                    self.named.symlink_to("missing")
+                real(*args)
+            with patch.object(profiles, "rename_noreplace", late), self.assertRaises(OSError):
+                profiles.rename_profile(self.folder, self.numeric.name, self.named.name, False)
+            self.assertEqual(self.numeric.read_text(), "original")
+            if collision == "file":
+                self.assertEqual(self.named.read_text(), "keep")
+            elif collision == "link":
+                self.assertEqual(str(self.named.readlink()), "missing")
+            else:
+                self.assertFalse(self.named.exists())
+                continue
+            self.named.unlink()
 
     def test_lookup(self):
         for name in ("Test - 456 - 日本語 🎮", "$(touch BAD) * [x] `id` $HOME ; & '", "A-B"):

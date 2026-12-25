@@ -6,7 +6,7 @@ See the [example profiles](../examples/README.md) for optional per-game settings
 
 ## Find a profile
 
-Launch through Steam, then run `swell --identify`. It shows the matching filename or suggests a numeric filename when no profile exists. Choose the game PID and run `swell --create-profile PID` while it is open. This creates a numeric profile only if the ID is unused. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.
+Launch through Steam, then run `swell --identify`. It shows the matching filename or suggests a numeric filename when no profile exists. Choose the game PID and run `swell --create-profile PID` while it is open. This creates a numeric profile only if the ID is unused. Add `--name "Example Game"` to choose a descriptive name instead. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.
 
 Profiles live in `~/.config/swell/` or `$XDG_CONFIG_HOME/swell/`. Choose **one** filename per game. For example, `892970.conf` and `Valheim - 892970.conf` both select the same game. You can rename an existing file in your file manager without changing its contents. Check for conflicts first. Older wrappers recognize only numeric filenames.
 
@@ -21,6 +21,36 @@ Run `swell --list-profiles` to see each AppID, descriptive name and validation s
 SWeLL checks the numeric path and scans the directory for matching suffixes. It needs read and search permission on the profile directory. Duplicate IDs block launch for that game, even if one match is hidden, unsafe or a broken link. A single unsafe name also blocks launch. Move extra files outside the directory and give the remaining file a safe name. Installation and launch never rename profiles.
 
 A missing profile leaves Steam's command intact. An existing profile must open as a readable regular file. Check permissions and symlink targets if launch stops. Use `--no-profile` to bypass the profile explicitly.
+
+### Create and rename profiles
+
+In these examples, replace the running game's PID `4242` and the profile AppID `123` with your own. Choose one creation command per game. SWeLL takes the ID from the running process. You supply the name.
+
+```sh
+swell --create-profile 4242
+swell --create-profile 4242 --name "Example Game"
+swell --dry-run --create-profile 4242 --name "Example Game"
+```
+
+Rename an existing profile by ID even when the game is closed. The same command changes an existing description or adds one to a numeric profile. Use `--numeric` to return to `123.conf`.
+
+```sh
+swell --rename-profile 123 "Example Game"
+swell --dry-run --rename-profile 123 "Example Game - Deluxe"
+swell --dry-run --rename-profile 123 --numeric
+swell --rename-profile 123 --numeric
+```
+
+Quote shell punctuation literally. For a name beginning with a hyphen, supply a separate `--` before the name, even when quoting it.
+
+```sh
+swell --create-profile 4242 --name -- "-Example"
+swell --rename-profile 123 -- "--numeric"
+```
+
+Use a single `--dry-run` before the management command, without launch flags. Previews show escaped local paths and check permissions and names without creating directories or files. Filesystem support and later collisions can still affect the actual operation. The filename limit counts UTF-8 bytes, including the full suffix and ID. Shorten the description if it exceeds the limit.
+
+Renaming requires one regular profile with a safe filename. Symbolic links and nonregular entries are refused, even for an unchanged name. An identical filename succeeds without modifying the file. SWeLL leaves the contents, permissions, owner and inode intact. It does not read directives or test the game, so a broken or unreadable profile can be renamed when directory permissions allow. See [filesystem requirements and concurrency](installation.md#profile-filesystem-requirements).
 
 ## Multiple arguments
 

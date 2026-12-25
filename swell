@@ -29,7 +29,10 @@ Diagnostics
 Profiles
   --identify                    Show running apps and matching or suggested filenames
   --list-profiles               List local profiles and validation results
-  --create-profile PID          Create a commented numeric profile for a running game
+  --create-profile PID [--name NAME]  Create a commented profile for a running game
+  --rename-profile APPID NAME         Set a descriptive name
+  --rename-profile APPID --numeric    Restore the numeric filename
+  Prefix create or rename with --dry-run to preview. Use -- before a name starting with -.
 
 Bridge management
   --bridge-info                 Show active and rollback revisions
@@ -81,7 +84,7 @@ self_test() (
 )
 
 completion() {
-    local all='--help --version --completion --self-test --sdl --debug --no-profile --dry-run --doctor --check --identify --list-profiles --create-profile --diagnose --diagnose-app --bridge-info --check-updates --adopt-bridge --update-bridge --rollback-bridge --remove-bridge'
+    local all='--help --version --completion --self-test --sdl --debug --no-profile --dry-run --doctor --check --identify --list-profiles --create-profile --rename-profile --diagnose --diagnose-app --bridge-info --check-updates --adopt-bridge --update-bridge --rollback-bridge --remove-bridge'
     case $1 in
         fish)
             cat <<'FISH'
@@ -91,6 +94,17 @@ function __swell_can_offer
     contains -- "$option" $words; and return 1
     if test (count $words) -eq 1
         contains -- root $argv[2..-1]
+        return $status
+    end
+    if test "$words[2]" = --dry-run
+        if test (count $words) -eq 2
+            contains -- "$option" --create-profile --rename-profile; and return 0
+        else if contains -- "$words[3]" --create-profile --rename-profile
+            set -e words[2]
+        end
+    end
+    if contains -- "$words[2]" --create-profile --rename-profile
+        test (count $words) -eq 3; and contains -- "$words[2]" $argv[2..-1]
         return $status
     end
     if contains -- "$words[2]" --debug --dry-run --no-profile --sdl
@@ -103,15 +117,32 @@ function __swell_can_offer
     test "$words[-1]" = --app; and return 1
     contains -- "$words[2]" $argv[2..-1]
 end
+function __swell_separator
+    set -l words (commandline -opc)
+    if test "$words[2]" = --dry-run
+        set -e words[2]
+    end
+    switch "$words[2]"
+        case --rename-profile
+            test (count $words) -eq 3
+        case --create-profile
+            test (count $words) -eq 4; and test "$words[4]" = --name
+        case '*'
+            return 1
+    end
+end
 function __swell_wants_shell
     set -l words (commandline -opc)
     test (count $words) -eq 2; and test "$words[2]" = --completion
 end
 complete -c swell -f
+complete -c swell -n __swell_separator -a '--'
 FISH
             local opt contexts
-            for opt in $all --upstream --verbose --report --app --yes; do
+            for opt in $all --name --numeric --upstream --verbose --report --app --yes; do
                 case $opt in
+                    --name) contexts='--create-profile' ;;
+                    --numeric) contexts='--rename-profile' ;;
                     --app|--report) contexts='--doctor' ;;
                     --verbose) contexts='--doctor --update-bridge' ;;
                     --upstream) contexts='--update-bridge --check-updates' ;;
@@ -136,8 +167,16 @@ FISH
             fi
             printf "    local choices='%s' arg\n" "$all"
             cat <<'SHELL'
+    if [[ ${1-} == --dry-run && ( ${2-} == --create-profile || ${2-} == --rename-profile ) ]]; then
+        shift
+    fi
     if (( $# )); then
         case "$1" in
+            --create-profile)
+                if (( $# == 2 )); then choices=--name
+                elif (( $# == 3 )) && [[ $3 == --name ]]; then choices=--
+                else return 0; fi ;;
+            --rename-profile) (( $# == 2 )) || return 0; choices='--numeric --' ;;
             --doctor) choices='--app --report --verbose' ;;
             --completion) (( $# == 1 )) || return 0; choices='fish bash zsh' ;;
             --check-updates) choices='--upstream' ;;
@@ -146,6 +185,7 @@ FISH
             --remove-bridge) choices='--dry-run --yes' ;;
             --debug|--dry-run|--no-profile|--sdl)
                 choices='--debug --dry-run --no-profile --sdl'
+                if [[ $1 == --dry-run && $# == 1 ]]; then choices+=' --create-profile --rename-profile'; fi
                 for arg in "$@"; do
                     case $arg in --debug|--dry-run|--no-profile|--sdl) ;; *) return 0 ;; esac
                 done ;;
@@ -207,7 +247,7 @@ safe_profile_name() {
     local LC_ALL=C.UTF-8 whitespace bidi
     printf -v whitespace '[[:space:]\u00a0\u2007\u202f]'
     printf -v bidi '[\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069]'
-    [[ $1 != .* && $1 =~ ^[^[:cntrl:]]+$ && ! $1 =~ $bidi &&
+    [[ $1 != */* && $1 != .* && $1 =~ ^[^[:cntrl:]]+$ && ! $1 =~ $bidi &&
        ! $1 =~ ^$whitespace && ! $1 =~ $whitespace$ ]]
 }
 named_matches() {
@@ -218,7 +258,7 @@ named_matches() {
     shopt -s nullglob dotglob
     named=("$dir"/*" - $1.conf")
 }
-# Set candidate and resolution for launch, identify and numeric creation.
+# Set candidate and resolution for launch, identify and profile management.
 resolve_profile() {
     local LC_ALL=C base option saved=:$BASHOPTS:
     local -a named
@@ -333,27 +373,101 @@ diagnose_app() {
     done < <(candidate_pids "$1")
     (( found )) || fail 'No readable matching process. Check --identify while the game is running.'
 }
-create_profile() {
-    local selected executable file
-    process_info "$1" || fail "No readable Steam ID for PID $1. Launch through Steam and check --identify."
-    resolve_profile "$selected"
-    [[ $resolution == missing ]] || fail "Cannot create profile for AppID $selected ($resolution). Check swell --list-profiles."
-    file=$candidate
-    (
-        umask 077
-        mkdir -p -- "$dir" || exit 1
-        set -C
-        [[ ! -e $file && ! -L $file ]] || exit 1
-        {
-            printf '%s\n' "# Steam profile $selected" '# Detected paths are optional. Keep commented to use Steam defaults.'
-            suggest_path cwd "$(readlink "/proc/$1/cwd" || true)"
-            suggest_path exec "$executable"
-            printf '%s\n' '# One literal argument per args= line. Spaces stay inside the argument.' \
-                '# args=--fullscreen' '# args=--skip-intro' '# env.NAME=value' '# sdl=wayland'
-        } > "$file"
-    ) || fail "Cannot create $file. Existing profiles are never overwritten."
-    printf 'Created %s\n' "$file"
+run_helper() {
+    local tool=$1 wrapper helper
+    shift
+    command -v python3 >/dev/null || fail 'Renaming, listing and doctor need Python 3.10+. The wrapper still works without it.'
+    wrapper=$(readlink -f -- "$0")
+    if [[ -f ${wrapper%/*}/install.sh && -d ${wrapper%/*}/scripts ]]; then
+        helper="${wrapper%/*}/scripts/$tool.py"
+    else
+        helper="${wrapper%/*}/../lib/swell/$tool.py"
+    fi
+    [[ -f $helper && ! -L $helper ]] || fail 'Missing or unsafe management helper. Run bash install.sh again.'
+    exec python3 -IB "$helper" "$wrapper" "$@"
 }
+profile_name() {
+    if [[ $# == 2 && $1 == -- ]]; then
+        description=$2
+    elif [[ $# == 1 && $1 != -* ]]; then
+        description=$1
+    else
+        fail 'Expected one name. Use -- before a leading hyphen. Place --dry-run before the command.'
+    fi
+    safe_profile_name "$description" ||
+        fail 'Use a nonempty UTF-8 name without a leading dot, outer whitespace, slash, controls or bidi formatting.'
+}
+
+check_creation_path() {
+    local LC_ALL=C parent=$dir base=${1##*/} limit
+    while [[ ! -e $parent && ! -L $parent ]]; do
+        case $parent in
+            */*) parent=${parent%/*}; parent=${parent:-/} ;;
+            *) parent=. ;;
+        esac
+    done
+    [[ -d $parent && -w $parent && -x $parent ]] || fail 'Check profile directory write and search permissions.'
+    limit=$(getconf NAME_MAX "$parent" 2>/dev/null) || fail 'Cannot determine the profile filename limit.'
+    if [[ $limit =~ ^[0-9]+$ ]] && (( ${#base} > limit )); then
+        fail "Profile filename too long (limit $limit bytes). Choose a shorter name."
+    fi
+}
+
+require_unused_id() {
+    resolve_profile "$1"
+    [[ $resolution == missing ]] || fail "Cannot create profile for AppID $1 ($resolution). Check swell --list-profiles."
+}
+
+write_template() {
+    printf '%s\n' "# Steam profile $selected" '# Detected paths are optional. Keep commented to use Steam defaults.' &&
+        suggest_path cwd "$(readlink "/proc/$pid/cwd" || true)" &&
+        suggest_path exec "$executable" &&
+        printf '%s\n' '# One literal argument per args= line. Spaces stay inside the argument.' \
+            '# args=--fullscreen' '# args=--skip-intro' '# env.NAME=value' '# sdl=wayland'
+}
+
+create_profile() (
+    local selected executable file description='' pid=${1:-} staged
+    valid_steam_id "$pid" || fail 'Usage: swell --create-profile PID [--name [--] NAME]'
+    shift
+    if (( $# )); then
+        [[ $1 == --name ]] || fail 'Expected --name after PID. Place --dry-run before --create-profile.'
+        shift
+        profile_name "$@"
+    fi
+    process_info "$pid" || fail "No readable Steam ID for PID $pid. Launch through Steam and check --identify."
+    require_unused_id "$selected"
+    file=$dir/${description:+$description - }$selected.conf
+    check_creation_path "$file"
+    if (( dry )); then
+        LC_ALL=C printf 'Would create profile %q\n' "$file"
+        return
+    fi
+    umask 077
+    mkdir -p -- "$dir" 2>/dev/null || fail 'Cannot create profile directory. Check permissions.'
+    staged=$(mktemp -- "$dir/.create.XXXXXX" 2>/dev/null) || fail 'Cannot stage profile. Check directory permissions.'
+    trap 'rm -f -- "$staged"' EXIT
+    chmod 600 -- "$staged" 2>/dev/null || fail 'Cannot set private profile permissions.'
+    write_template 2>/dev/null >| "$staged" || fail 'Cannot write profile template. Check free space.'
+    require_unused_id "$selected"
+    ln -T -- "$staged" "$file" 2>/dev/null ||
+        fail 'Cannot publish profile. Check for an existing destination, permissions and hard-link support.'
+    LC_ALL=C printf 'Created %q\n' "$file"
+)
+
+rename_profile() {
+    local ident=${1:-} description=''
+    valid_steam_id "$ident" || fail 'Supply a positive Steam ID using ASCII digits without leading zeros'
+    shift
+    if [[ $# != 1 || $1 != --numeric ]]; then
+        profile_name "$@"
+    fi
+    resolve_profile "$ident"
+    [[ $resolution == found ]] ||
+        fail "Cannot rename profile for AppID $ident ($resolution). Check swell --list-profiles."
+    run_helper profiles rename "$dir" "${candidate##*/}" "${description:+$description - }$ident.conf" "$dry"
+}
+
 diagnose() {
     local pid=$1 entry preload=no renderer=no front=no back=no steam=no
     [[ $pid =~ ^[1-9][0-9]*$ ]] || fail 'Supply a numeric game PID'
@@ -430,27 +544,34 @@ while (( $# )); do
                 tool=profiles
             fi
             shift
-            command -v python3 >/dev/null || fail 'Profile diagnostics need Python 3.10+. The wrapper still works without it.'
-            wrapper=$(readlink -f -- "$0")
-            if [[ -f ${wrapper%/*}/install.sh && -d ${wrapper%/*}/scripts ]]; then
-                helper="${wrapper%/*}/scripts/$tool.py"
-            else
-                helper="${wrapper%/*}/../lib/swell/$tool.py"
-            fi
-            [[ -f $helper && ! -L $helper ]] || fail 'Missing or unsafe diagnostics helper. Run bash install.sh again.'
-            exec python3 -IB "$helper" "$wrapper" "$@" ;;
+            run_helper "$tool" "$@" ;;
         --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
         --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
         --version) echo "SWeLL 0.6.0-beta.3"; exit ;;
         --help|-h) usage; exit 0 ;;
         --identify) [[ $# == 1 ]] || fail 'Usage: swell --identify'; identify; exit ;;
-        --create-profile) [[ $# == 2 ]] || fail 'Usage: swell --create-profile PID'; create_profile "$2"; exit ;;
+        --create-profile|--rename-profile)
+            (( !debug && !sdl && profiles && dry <= 1 )) ||
+                fail 'Only one optional --dry-run may precede profile management.'
+            shopt -u nocasematch
+            # The outer case may have matched with inherited nocasematch.
+            case $1 in
+                --create-profile) shift; create_profile "$@" ;;
+                --rename-profile) shift; rename_profile "$@" ;;
+                *) fail "Unknown profile operation: $1" ;;
+            esac
+            exit ;;
         --diagnose-app) [[ $# == 2 ]] || fail 'Usage: swell --diagnose-app APPID'; diagnose_app "$2"; exit ;;
         --diagnose) [[ $# == 2 ]] || fail 'Usage: swell --diagnose PID'; diagnose "$2"; exit ;;
         --check) check_files; exit ;;
         --sdl) sdl=1 ;;
         --debug) debug=1 ;;
-        --dry-run) dry=1 ;;
+        --dry-run)
+            if [[ ${2-} == --create-profile || ${2-} == --rename-profile ]]; then
+                # Single brackets compare literally even with nocasematch.
+                [ "$1" = --dry-run ] || fail 'Expected --dry-run before profile management.'
+            fi
+            dry=$((dry + 1)) ;;
         --no-profile) profiles=0 ;;
         --) shift; break ;;
         -*) usage >&2; exit 2 ;;

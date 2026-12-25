@@ -77,7 +77,9 @@ Start with `swell --help` and `swell --self-test`. The self-test runs the wrappe
 
 Profiles can use `APPID.conf` or `Game Name - APPID.conf`. Keep one file per ID. Run `swell --list-profiles` for a local inventory with validation results. The listing includes game names and IDs. See [profile discovery](docs/configuration.md#find-a-profile) for naming and duplicate handling.
 
-Run `swell --doctor` for a local check. It names failing profiles locally and uses anonymous labels with `--report`. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor and profile listing need Python 3.10+. Launching games still uses Bash.
+With the game running, find its PID using `swell --identify`. Use `swell --create-profile 4242` for a numeric filename or `swell --create-profile 4242 --name "Example Game"` for a named one. Rename an existing profile with `swell --rename-profile 123 "Example Game"` or restore `123.conf` with `swell --rename-profile 123 --numeric`. Replace the example PID and AppID with your own. Put `--dry-run` before either management command to preview it.
+
+Run `swell --doctor` for a local check. It names failing profiles locally and uses anonymous labels with `--report`. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor, profile listing and renaming need Python 3.10+. Launch, identification and creation work without Python. See [filesystem requirements](docs/installation.md#profile-filesystem-requirements) for creation and renaming.
 
 ## Reporting results
 

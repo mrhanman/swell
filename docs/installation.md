@@ -4,7 +4,7 @@ SWeLL targets native Steam and 64-bit Vulkan games on x86-64 Linux. The bridge u
 
 ## First installation
 
-Use Python 3.10 or newer as `python3` for bridge setup, diagnostics and profile listing. Install Python through your distribution first if needed. Launching a game with the wrapper needs only Bash and the usual Linux utilities.
+Use Python 3.10 or newer as `python3` for bridge setup, diagnostics, profile listing and renaming. Install Python through your distribution first if needed. Launching a game with the wrapper needs only Bash and the usual Linux utilities.
 
 1. Run `bash install.sh --plan` to see what would be installed. This reads the local package database without downloading, writing profiles or invoking sudo.
 2. Run `bash install.sh --install-deps` to offer missing packages and build the pinned bridge. Review the package command and any prompts. Only the package transaction uses sudo. SWeLL does not request automatic confirmation or a system upgrade. The package manager may refresh its own metadata.
@@ -44,6 +44,16 @@ Import preserves filenames, including legacy numeric names, and never replaces a
 The bridge installer checks three manifests under `$XDG_DATA_HOME/vulkan/explicit_layer.d` (default data directory `~/.local/share`) and two libraries under `~/.local/lib/steam-overlay-wayland`. It checks layer names, referenced paths and x86-64 ELF headers, including Steam's layer. It cannot verify an overlay opens. If the files pass, it skips the package manager, network and build. Partial or inconsistent installations stop the installer. Inspect paths with `./swell --check` and back up conflicting files before repairing them. Do not delete working files to test installation.
 
 On a fresh setup, CMake builds in a temporary folder. Only the two bridge libraries and three explicit manifests are copied. The implicit meta-layer, Steam binaries and 32-bit components are not installed. An existing implicit layer is left alone. If copying fails, the installer attempts to remove only the files it created. System packages remain installed.
+
+### Profile filesystem requirements
+
+Creation and installer import stage a private file in the profile directory and publish the complete file with `ln -T`. Both require hard links and fail safely on filesystems that lack them, such as FAT and exFAT. Creation uses `getconf NAME_MAX` to check filename length. Creation, identification and import work without Python. An interruption can leave a hidden staging file (`.create.*` or `.import.*`), which discovery ignores.
+
+Renaming uses Python 3.10+ with standard-library `ctypes` and Linux `renameat2(RENAME_NOREPLACE)`. The C library, kernel and filesystem must support this operation. SWeLL refuses unsupported moves without falling back to copying or overwriting. Listing and doctor do not require `ctypes`.
+
+On supporting local filesystems, a rename changes the directory entry atomically. An interruption may occur after success but before confirmation. Check `swell --list-profiles` before retrying, especially on network mounts. Atomic renaming does not guarantee durability after power loss.
+
+Creation and renaming protect the exact destination even if it appears after lookup. Another writer can still create a different filename for the same AppID after the final scan. Renaming rechecks the source inode, but a writer could replace the source between that check and the syscall. Use a trusted profile directory and avoid simultaneous changes. Resolve duplicates before launching.
 
 ## Sources and overrides
 
