@@ -1,9 +1,11 @@
 # SWeLL profiles helper
-"""SWeLL profiles — local inventory and wrapper validation."""
+"""SWeLL profiles — local inventory, wrapper validation and safe renaming."""
 from __future__ import annotations
 
 from collections import Counter
+import errno
 import os
+import stat
 from pathlib import Path
 import re
 import subprocess
@@ -129,7 +131,96 @@ def list_profiles(wrapper):
     return int(failed)
 
 
+def load_rename():
+    try:
+        import ctypes
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+    except (ImportError, AttributeError) as exc:
+        raise OSError(errno.ENOSYS, "renameat2 unavailable") from exc
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    return rename
+
+
+def rename_noreplace(rename, fd, source, target):
+    import ctypes
+    # Linux RENAME_NOREPLACE. Never retry with ordinary rename.
+    if rename(fd, os.fsencode(source), fd, os.fsencode(target), 1):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def rename_profile(folder, source, target, dry):
+    # Bash has validated the descriptions. Only accept single components
+    # of the same ID here, even when called outside the wrapper.
+    ident = parse_filename(Path(source)).ident
+    for name in (source, target):
+        if not ident or "/" in name or not name.endswith(".conf") or parse_filename(Path(name)).ident != ident:
+            sys.exit("Expected two profile filenames for the same AppID.")
+    fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        original = os.stat(source, dir_fd=fd, follow_symlinks=False)
+        if not stat.S_ISREG(original.st_mode):
+            sys.exit("Rename requires a regular profile. Remove symbolic links or nonregular entries manually.")
+        matches = [name for name in os.listdir(fd)
+                   if name.endswith(".conf") and parse_filename(Path(name)).ident == ident]
+        if matches != [source]:
+            sys.exit("Profile selection changed or duplicates exist. Check swell --list-profiles.")
+        old, new = ascii(str(folder / source)), ascii(str(folder / target))
+        if source == target:
+            print(f"No changes needed for {old}.")
+            return
+        limit = os.fpathconf(fd, "PC_NAME_MAX")
+        if limit >= 0 and len(os.fsencode(target)) > limit:
+            raise OSError(errno.ENAMETOOLONG, "filename too long")
+        if not os.access(".", os.W_OK | os.X_OK, dir_fd=fd):
+            raise PermissionError(errno.EACCES, "directory access")
+        # A case-folding filesystem may also resolve an alternate spelling.
+        try:
+            os.stat(target, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError(errno.EEXIST, "destination exists")
+        rename = load_rename()
+        if dry:
+            print(f"Would rename profile {old} to {new}")
+            return
+        # A source swap after this check remains possible. Only the
+        # destination exclusion is atomic with the rename.
+        current = os.stat(source, dir_fd=fd, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode) or not os.path.samestat(original, current):
+            sys.exit("Source profile changed. Check swell --list-profiles before retrying.")
+        rename_noreplace(rename, fd, source, target)
+        print(f"Renamed profile {old} to {new}")
+    finally:
+        os.close(fd)
+
+
+def rename_command(folder, source, target, dry):
+    try:
+        rename_profile(Path(folder), source, target, dry == "1")
+    except OSError as exc:
+        unsupported = "Safe rename requires Python ctypes, libc renameat2 and filesystem support for RENAME_NOREPLACE."
+        message = {
+            errno.EEXIST: "Destination exists. Check swell --list-profiles.",
+            errno.ENOENT: "Source or directory disappeared. Check swell --list-profiles.",
+            errno.EACCES: "Check profile directory read, write and search permissions.",
+            errno.EPERM: "Permission denied. Check directory ownership and filesystem restrictions.",
+            errno.EROFS: "Profile filesystem is read-only.",
+            errno.ENAMETOOLONG: "Profile filename too long. Choose a shorter name.",
+            errno.EXDEV: "Cannot rename across filesystems.",
+            errno.ENOSYS: unsupported, errno.EINVAL: unsupported, errno.EOPNOTSUPP: unsupported,
+        }.get(exc.errno, f"Filesystem error {exc.errno}. Check swell --list-profiles.")
+        sys.exit(f"Cannot rename profile. {message}")
+
+
 if __name__ == "__main__":
     if sys.version_info < (3, 10):
-        sys.exit("Profile listing requires Python 3.10 or newer.")
-    sys.exit(list_profiles(sys.argv[1]))
+        sys.exit("Profile management requires Python 3.10 or newer.")
+    if len(sys.argv) == 7 and sys.argv[2] == "rename" and sys.argv[6] in ("0", "1"):
+        rename_command(*sys.argv[3:])
+    elif len(sys.argv) == 2:
+        sys.exit(list_profiles(sys.argv[1]))
+    else:
+        sys.exit("Run swell --help for profile commands.")

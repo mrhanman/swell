@@ -27,6 +27,13 @@ pid=$!
 file=$HOME/.config/swell/$SteamAppId.conf
 grep -Fx '# cwd=~/Test Folder' "$file"
 grep -Fx "# exec=$(readlink /proc/$pid/exe)" "$file"
+XDG_CONFIG_HOME="$root/alternate" "$w" --dry-run --create-profile "$pid" --name "Test Game"
+[[ ! -e $root/alternate ]]
+XDG_CONFIG_HOME="$root/alternate" "$w" --create-profile "$pid" --name "Test Game"
+cmp "$file" "$root/alternate/swell/Test Game - $SteamAppId.conf"
+"$w" --dry-run --rename-profile "$SteamAppId" "Test Game"
+"$w" --rename-profile "$SteamAppId" "Test Game"
+"$w" --rename-profile "$SteamAppId" --numeric
 "$w" --diagnose-app "$SteamAppId" | grep -F "PID $pid sleep"
 "$w" --diagnose "$pid"
 "$w" --dry-run echo original | grep 'Command: echo original'
@@ -235,7 +242,7 @@ actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overla
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
 "$w" --help >"$root/help"
-for option in --self-test --completion --doctor --bridge-info --remove-bridge --create-profile --list-profiles; do
+for option in --self-test --completion --doctor --bridge-info --remove-bridge --create-profile --rename-profile --list-profiles; do
     grep -Fq -- "$option" "$root/help"
 done
 if "$w" --completion bad || "$w" --self-test unexpected; then exit 1; fi

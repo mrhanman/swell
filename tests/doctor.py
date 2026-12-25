@@ -66,8 +66,7 @@ class Doctor(unittest.TestCase):
                 self.assertNotIn(secret, out)
 
     def test_named_privacy(self):
-        named = self.profile.with_name("private-title - " + self.profile.name)
-        self.profile.rename(named)
+        self.assertEqual(self.wrapper("--rename-profile", self.profile.stem, "private-title").returncode, 0)
         out = self.check()
         self.assertIn("1 passed", out)
         self.assertNotIn("private-title", out)
