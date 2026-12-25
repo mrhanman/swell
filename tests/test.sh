@@ -235,7 +235,7 @@ actual=$(VK_INSTANCE_LAYERS="OTHER:$front:$mid:$back:VK_LAYER_VALVE_steam_overla
 [[ $(SteamGameId=123 "$w" printf '%s') == imported ]]
 if "$w" --diagnose invalid; then exit 1; fi
 "$w" --help >"$root/help"
-for option in --self-test --completion --doctor --bridge-info --remove-bridge --create-profile; do
+for option in --self-test --completion --doctor --bridge-info --remove-bridge --create-profile --list-profiles; do
     grep -Fq -- "$option" "$root/help"
 done
 if "$w" --completion bad || "$w" --self-test unexpected; then exit 1; fi
@@ -250,6 +250,7 @@ if "$w" --dry-run --remove-bridge --yes; then exit 1; fi
 bash uninstall.sh
 [[ ! -e $HOME/.local/lib/swell/bridge.py ]]
 [[ ! -e $HOME/.local/lib/swell/doctor.py ]]
+[[ ! -e $HOME/.local/lib/swell/profiles.py ]]
 [[ ! -e $w && -s $file ]]
 printf 'unrelated\n' > "$w"
 if bash install.sh || bash uninstall.sh; then exit 1; fi
@@ -261,6 +262,8 @@ python3 -B tests/packages.py
 echo "[PASS] Distribution detection, package queries and build output" >&3
 mkdir -p "$HOME/unrelated-config"
 env XDG_CONFIG_HOME="$HOME/unrelated-config" python3 -B tests/doctor.py Doctor.test_unexpected_probe
+python3 -IB tests/profiles.py
+echo '[PASS] Named profiles, import and inventory' >&3
 python3 -B tests/doctor.py
 echo '[PASS] Doctor and report privacy' >&3
 bash tests/shells.sh >&3

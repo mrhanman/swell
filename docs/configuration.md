@@ -6,11 +6,19 @@ See the [example profiles](../examples/README.md) for optional per-game settings
 
 ## Find a profile
 
-Launch through Steam, then run `swell --identify`. Choose the game PID and run `swell --create-profile PID` while it is open. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.
+Launch through Steam, then run `swell --identify`. It shows the matching filename or suggests a numeric filename when no profile exists. Choose the game PID and run `swell --create-profile PID` while it is open. This creates a numeric profile only if the ID is unused. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.
 
-Profiles live in `~/.config/swell/APPID.conf` or `$XDG_CONFIG_HOME/swell/`. The filename uses SteamAppId, falling back to SteamGameId when empty. A nonempty invalid SteamAppId disables profile selection even if SteamGameId is valid. Non-Steam shortcut IDs can differ between machines.
+Profiles live in `~/.config/swell/` or `$XDG_CONFIG_HOME/swell/`. Choose **one** filename per game. For example, `892970.conf` and `Valheim - 892970.conf` both select the same game. You can rename an existing file in your file manager without changing its contents. Check for conflicts first. Older wrappers recognize only numeric filenames.
+
+The final literal ` - APPID.conf` suffix determines the ID. Use a single space on each side of the separator and lowercase `.conf`. Names may contain spaces, Unicode, hyphens and literal shell punctuation. For example, `Example - Deluxe - 123.conf` selects ID `123`. A descriptive name must be nonempty UTF-8, with no leading dot, leading or trailing whitespace, control characters or bidirectional formatting controls. A slash cannot occur within a Linux filename.
+
+SWeLL uses SteamAppId, falling back to SteamGameId when empty. A nonempty invalid SteamAppId disables profile selection even if SteamGameId is valid. Non-Steam shortcut IDs can differ between machines.
 
 Use positive ASCII decimal IDs without leading zeros. SWeLL treats IDs as strings, so large shortcut IDs work without an integer size limit. Earlier versions could launch with `0.conf` or `00123.conf`. These files may still be imported, but SWeLL ignores them and doctor warns about them. Check the actual ID with `swell --identify` before renaming a file. Preserve any existing destination profile.
+
+Run `swell --list-profiles` to see each AppID, descriptive name and validation status. A dash marks a numeric profile. Ignored filenames appear as warnings. A failure makes the command exit unsuccessfully. This local listing reveals game names and IDs. Use [doctor reports](troubleshooting.md#doctor) for sharing.
+
+SWeLL checks the numeric path and scans the directory for matching suffixes. It needs read and search permission on the profile directory. Duplicate IDs block launch for that game, even if one match is hidden, unsafe or a broken link. A single unsafe name also blocks launch. Move extra files outside the directory and give the remaining file a safe name. Installation and launch never rename profiles.
 
 A missing profile leaves Steam's command intact. An existing profile must open as a readable regular file. Check permissions and symlink targets if launch stops. Use `--no-profile` to bypass the profile explicitly.
 

@@ -1,5 +1,6 @@
 """SWeLL doctor — local, non-interactive diagnostics."""
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,19 @@ import struct
 import subprocess
 import sys
 
+
+# Isolated mode omits the script directory. Load only the adjacent helper.
+def load_profiles():
+    path = Path(__file__).resolve().with_name("profiles.py")
+    if path.is_symlink() or not path.is_file():
+        sys.exit("Missing or unsafe profile helper. Reinstall SWeLL.")
+    spec = importlib.util.spec_from_file_location("swell_profiles", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+profile_tools = load_profiles()
 VERSION = "0.6.0-beta.3"
 LAYERS = (
     ("GE front", "wayland_steam_overlay_front", "libVkLayer_GE_Wayland_SteamOverlay_Front.so"),
@@ -190,79 +204,26 @@ def bridge(r, home):
         r.row("WARN", "Bridge revision", "Invalid source record. Verify the build source separately.")
 
 
-STEAM_ID = re.compile(r"[1-9][0-9]*")
-
-
-def profile_id(filename):
-    stem = filename.removesuffix(".conf")
-    return stem if stem != filename and STEAM_ID.fullmatch(stem) else None
-
-
-# Private dry-run protocol with swell's profile_error. Require both the
-# exit status and final marker so unrelated subprocess errors stay failures.
-PROFILE_ERRORS = {
-    80: "Check profile permissions and symbolic links. A readable regular file is required.",
-    81: "Check directive names and syntax with --dry-run.",
-    82: "Check variable names in env.NAME and unset directives.",
-    83: "Set cwd to an accessible directory or omit it to use Steam's Start In.",
-    84: "Check exec, cwd and execute permissions. The launcher is missing or not executable.",
-    85: "Relative exec could not be verified here. Check Steam's Start In directory or set cwd.",
-    86: "Check LD_PRELOAD library access and spaces in the path.",
-}
-
-
-def profile_entries(folder):
-    try:
-        return sorted(folder.iterdir())
-    except FileNotFoundError:
-        # A dangling link also gives ENOENT. Check the nearest existing entry.
-        for path in (folder, *folder.parents):
-            try:
-                path.lstat()
-            except FileNotFoundError:
-                continue
-            path.stat()
-            return []
-        raise
-
-
 def profiles(r, home, app, wrapper):
     r.section("Configuration")
     folder = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "swell"
     r.detail(folder)
     try:
-        candidates = [(p, profile_id(p.name)) for p in profile_entries(folder) if p.name.endswith(".conf")]
+        entries = profile_tools.inventory(folder, app)
     except OSError:
         r.row("FAIL", "Profile directory", "Check config directory permissions.")
         return
-    if app:
-        candidates = [(p, ident) for p, ident in candidates if ident == app]
-    if not candidates:
+    if not entries:
         r.row("INFO", "Profile", "No matching profile. Steam launch arguments pass through by default.")
         return
     valid = 0
-    unexpected = "Could not complete the profile dry run. Retry locally with --dry-run."
-    for index, (p, ident) in enumerate(candidates, 1):
-        r.detail(p)
-        label = f"Profile {index}" if r.markdown else ascii(p.name)[1:-1]
-        if not ident:
-            r.row("WARN", label, "Ignored filename. Use a positive Steam ID without leading zeros and the .conf suffix.")
-            continue
-        try:
-            check = subprocess.run([wrapper, "--dry-run", "/bin/true"],
-                                   env={**os.environ, "SteamAppId": ident, "SWELL_DOCTOR_PROBE": "1"},
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                   timeout=4, text=True, errors="replace")
-        except (OSError, subprocess.TimeoutExpired):
-            r.row("FAIL", label, unexpected)
-            continue
-        code = check.returncode
-        if not code:
+    for index, (entry, status, message) in enumerate(profile_tools.results(wrapper, entries), 1):
+        r.detail(entry.path)
+        if status == "OK":
             valid += 1
-        elif code in PROFILE_ERRORS and check.stderr.splitlines()[-1:] == [f"SWELL_PROFILE:{code}"]:
-            r.row("WARN" if code == 85 else "FAIL", label, PROFILE_ERRORS[code])
         else:
-            r.row("FAIL", label, unexpected)
+            label = f"Profile {index}" if r.markdown else ascii(entry.path.name)[1:-1]
+            r.row(status, label, message)
     if valid:
         r.row("OK", "Profile dry run", f"{valid} passed from the current directory")
 
@@ -381,7 +342,7 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="show local paths, GPU names and PIDs")
     parser.add_argument("--report", action="store_true", help="produce shareable Markdown without verbose details")
     args = parser.parse_args()
-    if args.app is not None and not STEAM_ID.fullmatch(args.app):
+    if args.app is not None and not profile_tools.STEAM_ID.fullmatch(args.app):
         parser.error("expected a positive Steam ID using ASCII digits without leading zeros")
     r = Report(args)
     home = Path.home()

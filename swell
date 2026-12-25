@@ -17,16 +17,19 @@ Launch
   --no-profile                  Ignore the game profile
   --sdl                         Set both SDL video driver variables
 
-Diagnostics and profiles
+Diagnostics
   --self-test                   Test wrapper behavior in a temporary home
   --check                       Check five default bridge paths
   --doctor [--app APPID] [--report] [--verbose]
                                 Inspect the session or a running game
                                 Use --report for Markdown, --verbose for local detail
-  --identify                    List running Steam apps and profile names
-  --create-profile PID          Create a commented profile for a running game
   --diagnose PID                Inspect a single process
   --diagnose-app APPID          Inspect related processes
+
+Profiles
+  --identify                    Show running apps and matching or suggested filenames
+  --list-profiles               List local profiles and validation results
+  --create-profile PID          Create a commented numeric profile for a running game
 
 Bridge management
   --bridge-info                 Show active and rollback revisions
@@ -78,7 +81,7 @@ self_test() (
 )
 
 completion() {
-    local all='--help --version --completion --self-test --sdl --debug --no-profile --dry-run --doctor --check --identify --create-profile --diagnose --diagnose-app --bridge-info --check-updates --adopt-bridge --update-bridge --rollback-bridge --remove-bridge'
+    local all='--help --version --completion --self-test --sdl --debug --no-profile --dry-run --doctor --check --identify --list-profiles --create-profile --diagnose --diagnose-app --bridge-info --check-updates --adopt-bridge --update-bridge --rollback-bridge --remove-bridge'
     case $1 in
         fish)
             cat <<'FISH'
@@ -176,11 +179,82 @@ valid_steam_id() {
     local LC_ALL=C
     [[ $1 =~ ^${steam_id_pattern}$ ]]
 }
-profile_path() {
-    printf '%s/%s.conf' "$dir" "$1"
+# A failed lookup can mean a missing directory or an unsearchable parent.
+profile_directory_ok() {
+    local path=$1
+    while [[ ! -e $path && ! -L $path ]]; do
+        case $path in
+            /|.) return 1 ;;
+            */*) path=${path%/*}; path=${path:-/} ;;
+            *) path=. ;;
+        esac
+    done
+    [[ -d $path && -x $path ]]
 }
-# Private dry-run protocol mirrored by PROFILE_ERRORS in doctor.py.
-# 80 access, 81 syntax, 82 environment, 83 cwd, 84 exec, 85 Start In, 86 preload.
+# Doctor and listing also use this check through the dry-run protocol.
+# Use a fixed Unicode locale even when Steam starts under LC_ALL=C.
+# Some libc UTF-8 locales also decode values above U+10FFFF. Match
+# RFC 3629 byte sequences in the C locale before Unicode classification.
+valid_utf8() {
+    local LC_ALL=C continuation=$'[\x80-\xbf]' sequence
+    sequence=$'[\x01-\x7f]|[\xc2-\xdf]'$continuation
+    sequence+=$'|(\xe0[\xa0-\xbf]|[\xe1-\xec\xee-\xef][\x80-\xbf]|\xed[\x80-\x9f])'$continuation
+    sequence+=$'|(\xf0[\x90-\xbf]|[\xf1-\xf3][\x80-\xbf]|\xf4[\x80-\x8f])'$continuation$continuation
+    [[ $1 =~ ^($sequence)+$ ]]
+}
+safe_profile_name() {
+    valid_utf8 "$1" || return 1
+    local LC_ALL=C.UTF-8 whitespace bidi
+    printf -v whitespace '[[:space:]\u00a0\u2007\u202f]'
+    printf -v bidi '[\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069]'
+    [[ $1 != .* && $1 =~ ^[^[:cntrl:]]+$ && ! $1 =~ $bidi &&
+       ! $1 =~ ^$whitespace && ! $1 =~ $whitespace$ ]]
+}
+named_matches() {
+    local -
+    local GLOBIGNORE=''
+    set +f
+    shopt -u failglob nocaseglob
+    shopt -s nullglob dotglob
+    named=("$dir"/*" - $1.conf")
+}
+# Set candidate and resolution for launch, identify and numeric creation.
+resolve_profile() {
+    local LC_ALL=C base option saved=:$BASHOPTS:
+    local -a named
+    candidate=$dir/$1.conf
+    resolution=missing
+    if [[ ! -e $dir && ! -L $dir ]]; then
+        profile_directory_ok "$dir" || resolution=access
+        return 0
+    fi
+    if [[ ! -d $dir || ! -r $dir || ! -x $dir ]]; then
+        resolution=access
+        return 0
+    fi
+    # Hidden and broken entries also reserve the ID. Never prefer a numeric
+    # file without checking for competing named profiles.
+    named_matches "$1"
+    # local - restores set flags only. Restore shopt after GLOBIGNORE
+    # leaves scope too, since BASHOPTS may be exported to the game.
+    for option in failglob nocaseglob nullglob dotglob; do
+        if [[ $saved == *:"$option":* ]]; then shopt -s "$option"; else shopt -u "$option"; fi
+    done
+    if [[ -e $candidate || -L $candidate ]]; then resolution=found; fi
+    if (( ${#named[@]} )); then
+        if (( ${#named[@]} > 1 )) || [[ $resolution == found ]]; then
+            resolution=duplicate
+            return 0
+        fi
+        candidate=${named[0]}
+        base=${candidate##*/}
+        resolution=found
+        safe_profile_name "${base%" - $1.conf"}" || resolution=unsafe
+    fi
+}
+# Private dry-run protocol mirrored by PROFILE_ERRORS in profiles.py.
+# 80 access, 81 syntax, 82 environment, 83 cwd, 84 exec, 85 Start In, 86 preload,
+# 87 duplicate, 88 unsafe name.
 profile_error() {
     if (( dry )) && [[ ${SWELL_DOCTOR_PROBE:-} == 1 ]]; then
         printf 'SWELL_PROFILE:%s\n' "$1" >&2
@@ -204,20 +278,32 @@ process_info() {
 }
 candidate_pids() {
     # Batch grep to avoid argv limits. Recheck ownership and exact ID in process_info.
+    local GLOBIGNORE=''
+    set +f
     local pattern="^Steam(App|Game)Id=${steam_id_pattern}$"
     if [[ -n ${1:-} ]]; then pattern="^Steam(App|Game)Id=$1$"; fi
     printf '%s\0' /proc/[0-9]*/environ |
         LC_ALL=C xargs -0 -r grep -azlE -- "$pattern" 2>/dev/null || :
 }
 identify() {
-    local base pid selected executable found=0
+    local base pid selected executable found=0 label
+    local -A labels=()
     printf 'PID\tPROFILE\tEXECUTABLE\n'
     while IFS= read -r base; do
         base=${base%/environ}
         pid=${base##*/}
         [[ $pid != "$$" ]] || continue
         if process_info "$pid" 2>/dev/null; then
-            printf '%s\t%s.conf\t%q\n' "$pid" "$selected" "$executable"
+            if [[ ! ${labels[$selected]+present} ]]; then
+                resolve_profile "$selected"
+                case $resolution in
+                    found|missing) label=${candidate##*/} ;;
+                    unsafe) LC_ALL=C printf -v label '%q (unsafe)' "${candidate##*/}" ;;
+                    *) label="$selected ($resolution)" ;;
+                esac
+                labels[$selected]=$label
+            fi
+            printf '%s\t%s\t%q\n' "$pid" "${labels[$selected]}" "$executable"
             found=1
         fi
     done < <(candidate_pids)
@@ -250,7 +336,9 @@ diagnose_app() {
 create_profile() {
     local selected executable file
     process_info "$1" || fail "No readable Steam ID for PID $1. Launch through Steam and check --identify."
-    file=$(profile_path "$selected")
+    resolve_profile "$selected"
+    [[ $resolution == missing ]] || fail "Cannot create profile for AppID $selected ($resolution). Check swell --list-profiles."
+    file=$candidate
     (
         umask 077
         mkdir -p -- "$dir" || exit 1
@@ -335,13 +423,21 @@ while (( $# )); do
             if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/bridge.py"; fi
             [[ -f $helper ]] || fail 'Missing bridge helper. Run bash install.sh again.'
             exec python3 -IB "$helper" "$@" ;;
-        --doctor)
+        --doctor|--list-profiles)
+            tool=doctor
+            if [[ $1 == --list-profiles ]]; then
+                [[ $# == 1 ]] || fail 'Usage: swell --list-profiles'
+                tool=profiles
+            fi
             shift
-            command -v python3 >/dev/null || fail 'Doctor needs Python 3.10+. The wrapper still works without it.'
+            command -v python3 >/dev/null || fail 'Profile diagnostics need Python 3.10+. The wrapper still works without it.'
             wrapper=$(readlink -f -- "$0")
-            helper="${wrapper%/*}/../lib/swell/doctor.py"
-            if [[ ! -f $helper ]]; then helper="${wrapper%/*}/scripts/doctor.py"; fi
-            [[ -f $helper ]] || fail 'Missing doctor helper. Run bash install.sh again.'
+            if [[ -f ${wrapper%/*}/install.sh && -d ${wrapper%/*}/scripts ]]; then
+                helper="${wrapper%/*}/scripts/$tool.py"
+            else
+                helper="${wrapper%/*}/../lib/swell/$tool.py"
+            fi
+            [[ -f $helper && ! -L $helper ]] || fail 'Missing or unsafe diagnostics helper. Run bash install.sh again.'
             exec python3 -IB "$helper" "$wrapper" "$@" ;;
         --self-test) [[ $# == 1 ]] || fail 'Usage: swell --self-test'; self_test; exit ;;
         --completion) [[ $# == 2 ]] || fail 'Usage: swell --completion fish|bash|zsh'; completion "$2"; exit ;;
@@ -378,27 +474,18 @@ expand_path() {
         *) value=$1 ;;
     esac
 }
-# A failed lookup can mean a missing directory or an unsearchable parent.
-profile_directory_ok() {
-    local path=$1
-    while [[ ! -e $path && ! -L $path ]]; do
-        case $path in
-            /|.) return 1 ;;
-            */*) path=${path%/*}; path=${path:-/} ;;
-            *) path=. ;;
-        esac
-    done
-    [[ -d $path && -x $path ]]
-}
 if (( profiles )) && [[ $id != unknown ]]; then
-    candidate=$(profile_path "$id")
-    if [[ -e $candidate || -L $candidate ]]; then
-        profile=$candidate
-    elif ! profile_directory_ok "$dir"; then
-        profile_error 80 "Cannot access profile directory: $dir"
-    elif (( dry )) && [[ ${SWELL_DOCTOR_PROBE:-} == 1 ]]; then
-        profile_error 80 "Profile disappeared: $candidate"
-    fi
+    resolve_profile "$id"
+    case $resolution in
+        found) profile=$candidate ;;
+        access) profile_error 80 "Cannot enumerate profile directory. Check read and search permissions: $dir" ;;
+        duplicate) profile_error 87 "Duplicate profiles for AppID $id. Run swell --list-profiles and keep one, or use --no-profile." ;;
+        unsafe) profile_error 88 "Unsafe profile name for AppID $id. Check swell --list-profiles and rename to $id.conf or use --no-profile." ;;
+        missing)
+            if (( dry )) && [[ ${SWELL_DOCTOR_PROBE:-} == 1 ]]; then
+                profile_error 80 "Profile disappeared: $candidate"
+            fi ;;
+    esac
 fi
 if [[ $profile != none ]]; then
     [[ -f $profile ]] || profile_error 80 "Expected a regular profile file. Check symbolic links: $profile"

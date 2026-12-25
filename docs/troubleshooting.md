@@ -26,6 +26,7 @@ From the repository run `./swell --doctor` or use `swell --doctor` after install
 
 | Command | When to use it |
 | --- | --- |
+| `swell --list-profiles` | Inspect individual local profile names, IDs and dry-run results |
 | `swell --doctor` | Check desktop variables, tools, Steam, the explicit bridge and all profiles and flag invalid filenames |
 | `swell --doctor --app 292120` | Check one profile and look for matching Vulkan processes while playing |
 | `swell --doctor --verbose` | Include local paths, device details when available, and PIDs in app mode |
@@ -33,11 +34,13 @@ From the repository run `./swell --doctor` or use `swell --doctor` after install
 
 Use your own shortcut ID from `swell --identify`. A launcher and a child can share that ID. If one Vulkan process has the renderer and all three layers mapped, doctor allows incomplete helper processes. Check that the game itself responds to Shift+Tab. A snapshot cannot prove which process owns a window. A missing Steam process, inactive game, or older installation without a source receipt can be normal.
 
-Local output names each failing or ignored profile without requiring `--verbose`. For example, if `123.conf` fails its executable check, verify the file exists, has execute permission and resolves from the intended directory. An unresolved relative `exec=` without `cwd=` produces a warning because Steam may start elsewhere. This warning counts as neither a pass nor a failure. A missing absolute executable or a failed check with explicit `cwd=` is a failure.
+For duplicate IDs, check both `APPID.conf` and names ending in ` - APPID.conf`, including hidden files and dangling links. Move spare copies outside the profile folder. For an unsafe name, rename the file to the unused numeric filename or choose a [safe description](configuration.md#find-a-profile). If lookup fails, check that the directory is readable and searchable. Use `swell --no-profile %command%` to bypass discovery temporarily.
+
+Doctor summarizes successful profile checks. Local output names each failing or ignored profile without requiring `--verbose`. For example, if `123.conf` fails its executable check, verify the file exists, has execute permission and resolves from the intended directory. An unresolved relative `exec=` without `cwd=` produces a warning because Steam may start elsewhere. This warning counts as neither a pass nor a failure. A missing absolute executable or a failed check with explicit `cwd=` is a failure.
 
 Profiles are checked individually through `--dry-run` from the current directory. If relative paths depend on Steam's Start In setting, repeat the check there. Use `env SteamAppId=292120 swell --dry-run /bin/true` locally for the exact parser message. This can expose arguments.
 
-Reports replace filenames with anonymous labels such as `Profile 1`, numbered in sorted order within the selected profiles. They use fixed labels, counts and broad platform details. They omit paths, user names, app IDs, PIDs, executable names, profile values, raw logs and detailed hardware names. Report mode suppresses verbose output and colors. Review before posting and do not append debug logs. Set NO_COLOR to disable terminal colors. Redirected output is plain.
+The local inventory has no report mode. Doctor reports replace filenames with anonymous labels such as `Profile 1`, numbered in sorted order within the selected profiles. They use fixed labels, counts and broad platform details. They omit paths, user names, app IDs, PIDs, executable names, profile values, raw logs and detailed hardware names. Report mode suppresses verbose output and colors. Review before posting and do not append debug logs. Set NO_COLOR to disable terminal colors. Redirected output is plain.
 
 Exit code 0 means no hard failures, including runs with warnings. Code 1 indicates a failed check and 2 means invalid options. Missing files are evaluated at SWeLL's standard paths. Review custom installations before attempting repair.
 

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXEC = ("swell", "install.sh", "uninstall.sh")
 FILES = EXEC + (
     "VERSION", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md",
-    "scripts/bridge.py", "scripts/doctor.py", "examples/renut.conf", "examples/whiterecomp.conf",
+    "scripts/bridge.py", "scripts/doctor.py", "scripts/profiles.py", "examples/renut.conf", "examples/whiterecomp.conf",
     "examples/README.md", "examples/native-sdl.conf", "examples/native-qt.conf", "examples/native-unity.conf", "examples/proton-wayland.conf", "examples/custom-data.conf",
     "docs/installation.md", "docs/troubleshooting.md", "docs/compatibility.md", "docs/configuration.md",
     "assets/brand/README.md", "assets/brand/banner.svg", "assets/brand/icon.svg",
@@ -97,6 +97,7 @@ def smoke(path, version, data):
             if not run(exe, "--completion", shell):
                 raise ValueError(f"Missing {shell} completion")
         run(exe, "--doctor", "--help")
+        run(exe, "--list-profiles")
         run(exe, "--bridge-info")
         if "Command: echo demo" not in run(exe, "--dry-run", "echo", "demo"):
             raise ValueError("Wrapper dry run failed")

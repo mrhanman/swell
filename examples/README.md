@@ -14,11 +14,11 @@ Test the application with its usual Steam launch options first. If it needs help
 
 ## Try one profile
 
-1. Launch the game from Steam. Run `swell --identify` and find the numeric profile filename. Non-Steam shortcut IDs are specific to your setup.
+1. Launch the game from Steam. Run `swell --identify` and find the profile filename and numeric ID. Non-Steam shortcut IDs are specific to your setup.
 2. Close the game. In the SWeLL folder you downloaded, open the example and review every line. Change paths and executable names to match your installation. Use one setting per line without shell quotes, even for spaces.
-3. Copy the file to `~/.config/swell/` using the numeric filename. If you set `XDG_CONFIG_HOME`, use its `swell/` subdirectory instead. If a profile already exists, edit it manually.
+3. Copy the file to `~/.config/swell/` using `APPID.conf` or `Game Name - APPID.conf`. If you set `XDG_CONFIG_HOME`, use its `swell/` subdirectory instead. If a profile already exists, edit it manually.
 
-For example, from the project root in Fish, replace 123 with the actual ID. This leaves an existing file alone.
+For example, from the project root in Fish, replace 123 with the actual ID. First use `swell --list-profiles` to check that no named profile uses the ID. The copy command protects only the exact numeric filename.
 
 ```fish
 set appid 123

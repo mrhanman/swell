@@ -4,7 +4,7 @@ SWeLL targets native Steam and 64-bit Vulkan games on x86-64 Linux. The bridge u
 
 ## First installation
 
-Use Python 3.10 or newer as `python3` for bridge setup and diagnostics. Install Python through your distribution first if needed. Launching a game with the wrapper needs only Bash and the usual Linux utilities.
+Use Python 3.10 or newer as `python3` for bridge setup, diagnostics and profile listing. Install Python through your distribution first if needed. Launching a game with the wrapper needs only Bash and the usual Linux utilities.
 
 1. Run `bash install.sh --plan` to see what would be installed. This reads the local package database without downloading, writing profiles or invoking sudo.
 2. Run `bash install.sh --install-deps` to offer missing packages and build the pinned bridge. Review the package command and any prompts. Only the package transaction uses sudo. SWeLL does not request automatic confirmation or a system upgrade. The package manager may refresh its own metadata.
@@ -37,7 +37,9 @@ A verified existing bridge skips package setup and compilation even with `--inst
 
 ## What gets installed
 
-The helpers live in `~/.local/lib/swell/` (`doctor.py` and `bridge.py`). The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric profiles without replacing existing ones.
+The helpers live in `~/.local/lib/swell/` (`doctor.py`, `profiles.py` and `bridge.py`). The wrapper goes in `~/.local/bin/swell`. If Steam cannot find it, use `"$HOME/.local/bin/swell" %command%`. Existing recognized wrappers are backed up. Profiles stay in place. Add `--import /path/to/profiles` to copy trusted numeric or [named profiles](configuration.md#find-a-profile). The wrapper installer and import work without Python.
+
+Import preserves filenames, including legacy numeric names, and never replaces a destination profile for the same ID. It skips duplicate source IDs as a group, symlink sources and nonregular files. An existing dangling link reserves its ID. A matching suffix can be imported even when the descriptive name is unsafe. Review `swell --list-profiles` after import and correct any unsafe names before launching.
 
 The bridge installer checks three manifests under `$XDG_DATA_HOME/vulkan/explicit_layer.d` (default data directory `~/.local/share`) and two libraries under `~/.local/lib/steam-overlay-wayland`. It checks layer names, referenced paths and x86-64 ELF headers, including Steam's layer. It cannot verify an overlay opens. If the files pass, it skips the package manager, network and build. Partial or inconsistent installations stop the installer. Inspect paths with `./swell --check` and back up conflicting files before repairing them. Do not delete working files to test installation.
 
