@@ -259,6 +259,8 @@ python3 -B tests/bridge.py
 echo '[PASS] Bridge installer, pinned revisions and lifecycle' >&3
 python3 -B tests/packages.py
 echo "[PASS] Distribution detection, package queries and build output" >&3
+mkdir -p "$HOME/unrelated-config"
+env XDG_CONFIG_HOME="$HOME/unrelated-config" python3 -B tests/doctor.py Doctor.test_unexpected_probe
 python3 -B tests/doctor.py
 echo '[PASS] Doctor and report privacy' >&3
 bash tests/shells.sh >&3

@@ -8,7 +8,11 @@ See the [example profiles](../examples/README.md) for optional per-game settings
 
 Launch through Steam, then run `swell --identify`. Choose the game PID and run `swell --create-profile PID` while it is open. The new file contains commented suggestions. Review temporary mounts and launcher paths before enabling any setting. Existing files are protected.
 
-Profiles live in `~/.config/swell/APPID.conf` or `$XDG_CONFIG_HOME/swell/`. The filename uses SteamAppId, falling back to SteamGameId when empty. Non-Steam shortcut IDs can differ between machines.
+Profiles live in `~/.config/swell/APPID.conf` or `$XDG_CONFIG_HOME/swell/`. The filename uses SteamAppId, falling back to SteamGameId when empty. A nonempty invalid SteamAppId disables profile selection even if SteamGameId is valid. Non-Steam shortcut IDs can differ between machines.
+
+Use positive ASCII decimal IDs without leading zeros. SWeLL treats IDs as strings, so large shortcut IDs work without an integer size limit. Earlier versions could launch with `0.conf` or `00123.conf`. These files may still be imported, but SWeLL ignores them and doctor warns about them. Check the actual ID with `swell --identify` before renaming a file. Preserve any existing destination profile.
+
+A missing profile leaves Steam's command intact. An existing profile must open as a readable regular file. Check permissions and symlink targets if launch stops. Use `--no-profile` to bypass the profile explicitly.
 
 ## Multiple arguments
 
@@ -33,6 +37,8 @@ One setting per line. Start comments with # in column one. Use no shell quotes o
 | `args=--fullscreen` | Appends one literal argument per line, preserving spaces |
 | `env.NAME=value` | Sets a child environment variable |
 | `unset=NAME` | Removes a child environment variable |
+
+Relative executables such as `./demo` resolve from `cwd=` when set, or from the launch directory (usually Steam's Start In). Launch and ordinary dry runs require an executable file in that context.
 
 Paths in cwd, exec and env values support leading `~/`, `$HOME/`, `$DATA/` and `$STEAM/`. DATA uses XDG_DATA_HOME or ~/.local/share. STEAM uses STEAM_ROOT or ~/.local/share/Steam. Arguments are always literal. A custom XDG_DATA_HOME can hide manifests. SWeLL adds the original explicit directory when present unless VK_LAYER_PATH overrides discovery.
 
