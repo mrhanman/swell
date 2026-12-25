@@ -65,6 +65,27 @@ class Doctor(unittest.TestCase):
             for secret in (self.profile.stem, "11111111", "private-", "998877665.conf", "\033", str(self.home)):
                 self.assertNotIn(secret, out)
 
+    def test_named_privacy(self):
+        named = self.profile.with_name("private-title - " + self.profile.name)
+        self.profile.rename(named)
+        out = self.check()
+        self.assertIn("1 passed", out)
+        self.assertNotIn("private-title", out)
+        self.profile.touch()
+        for opts in [(), ("--verbose",)]:
+            out = self.check("--report", *opts, status=1)
+            self.assertEqual(out.count("Duplicate"), 2)
+            for secret in ("private-title", self.profile.stem, str(self.home), ".conf", "\033"):
+                self.assertNotIn(secret, out)
+
+    def test_unsafe_privacy(self):
+        self.profile.rename(self.profile.with_name("private-title\033 - " + self.profile.name))
+        for opts in [(), ("--verbose",)]:
+            out = self.check("--app", self.profile.stem, "--report", *opts, status=1)
+            self.assertIn("Unsafe profile name", out)
+            for secret in ("private-title", self.profile.stem, str(self.home), ".conf", "\033"):
+                self.assertNotIn(secret, out)
+
     def test_protocol(self):
         for code, setting in enumerate(["", "bad=x", "unset=1", "cwd=/missing",
                                         "exec=/missing", "exec=./missing", "env.LD_PRELOAD=/missing"], 80):

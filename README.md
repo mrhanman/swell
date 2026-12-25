@@ -75,7 +75,9 @@ Ensure `swell` is on your shell's PATH first. For Zsh without completion initial
 
 Start with `swell --help` and `swell --self-test`. The self-test runs the wrapper against a temporary profile and simple system commands. It leaves your games, profiles and bridge alone. It cannot confirm overlay visibility.
 
-Run `swell --doctor` for a local check. It names failing profiles locally and uses anonymous labels with `--report`. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor needs Python 3.10+. Launching games still uses Bash.
+Profiles can use `APPID.conf` or `Game Name - APPID.conf`. Keep one file per ID. Run `swell --list-profiles` for a local inventory with validation results. The listing includes game names and IDs. See [profile discovery](docs/configuration.md#find-a-profile) for naming and duplicate handling.
+
+Run `swell --doctor` for a local check. It names failing profiles locally and uses anonymous labels with `--report`. For a running game, look up its ID with `swell --identify` and run `swell --doctor --app APPID`. See [diagnostic reports](docs/troubleshooting.md#doctor) before sharing output. Doctor and profile listing need Python 3.10+. Launching games still uses Bash.
 
 ## Reporting results
 
