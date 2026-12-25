@@ -190,49 +190,79 @@ def bridge(r, home):
         r.row("WARN", "Bridge revision", "Invalid source record. Verify the build source separately.")
 
 
+STEAM_ID = re.compile(r"[1-9][0-9]*")
+
+
+def profile_id(filename):
+    stem = filename.removesuffix(".conf")
+    return stem if stem != filename and STEAM_ID.fullmatch(stem) else None
+
+
+# Private dry-run protocol with swell's profile_error. Require both the
+# exit status and final marker so unrelated subprocess errors stay failures.
+PROFILE_ERRORS = {
+    80: "Check profile permissions and symbolic links. A readable regular file is required.",
+    81: "Check directive names and syntax with --dry-run.",
+    82: "Check variable names in env.NAME and unset directives.",
+    83: "Set cwd to an accessible directory or omit it to use Steam's Start In.",
+    84: "Check exec, cwd and execute permissions. The launcher is missing or not executable.",
+    85: "Relative exec could not be verified here. Check Steam's Start In directory or set cwd.",
+    86: "Check LD_PRELOAD library access and spaces in the path.",
+}
+
+
+def profile_entries(folder):
+    try:
+        return sorted(folder.iterdir())
+    except FileNotFoundError:
+        # A dangling link also gives ENOENT. Check the nearest existing entry.
+        for path in (folder, *folder.parents):
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            path.stat()
+            return []
+        raise
+
+
 def profiles(r, home, app, wrapper):
     r.section("Configuration")
     folder = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "swell"
     r.detail(folder)
     try:
-        candidates = [p for p in folder.iterdir() if p.name.endswith(".conf")] if folder.exists() else []
+        candidates = [(p, profile_id(p.name)) for p in profile_entries(folder) if p.name.endswith(".conf")]
     except OSError:
         r.row("FAIL", "Profile directory", "Check config directory permissions.")
         return
     if app:
-        candidates = [p for p in candidates if p.name == app + ".conf"]
+        candidates = [(p, ident) for p, ident in candidates if ident == app]
     if not candidates:
         r.row("INFO", "Profile", "No matching profile. Steam launch arguments pass through by default.")
         return
     valid = 0
-    for p in sorted(candidates):
+    unexpected = "Could not complete the profile dry run. Retry locally with --dry-run."
+    for index, (p, ident) in enumerate(candidates, 1):
         r.detail(p)
-        if not re.fullmatch("[0-9]+[.]conf", p.name):
-            r.row("WARN", "Ignored profile", "Use a numeric Steam ID followed by .conf.")
-            continue
-        if not p.is_file() or not os.access(p, os.R_OK):
-            r.row("FAIL", "Profile", "Expected a readable regular file.")
+        label = f"Profile {index}" if r.markdown else ascii(p.name)[1:-1]
+        if not ident:
+            r.row("WARN", label, "Ignored filename. Use a positive Steam ID without leading zeros and the .conf suffix.")
             continue
         try:
-            # Use the wrapper's parser. Dry-run stops before applying environment changes or exec.
             check = subprocess.run([wrapper, "--dry-run", "/bin/true"],
-                                   env={**os.environ, "SteamAppId": p.stem},
+                                   env={**os.environ, "SteamAppId": ident, "SWELL_DOCTOR_PROBE": "1"},
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                    timeout=4, text=True, errors="replace")
         except (OSError, subprocess.TimeoutExpired):
-            r.row("FAIL", "Profile", "Could not complete the profile dry run.")
+            r.row("FAIL", label, unexpected)
             continue
-        if check.returncode:
-            reason = "Check directives and env keys with --dry-run."
-            if "cwd points" in check.stderr or "directory" in check.stderr:
-                reason = "Check cwd. It must point to a directory."
-            elif "launcher" in check.stderr:
-                reason = "Check exec and cwd. Relative paths may require Steam's Start In directory."
-            elif "preload" in check.stderr:
-                reason = "Check the preload library path."
-            r.row("FAIL", "Profile dry run", reason)
-            continue
-        valid += 1
+        code = check.returncode
+        if not code:
+            valid += 1
+        elif code in PROFILE_ERRORS and check.stderr.splitlines()[-1:] == [f"SWELL_PROFILE:{code}"]:
+            r.row("WARN" if code == 85 else "FAIL", label, PROFILE_ERRORS[code])
+        else:
+            r.row("FAIL", label, unexpected)
     if valid:
         r.row("OK", "Profile dry run", f"{valid} passed from the current directory")
 
@@ -351,8 +381,8 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="show local paths, GPU names and PIDs")
     parser.add_argument("--report", action="store_true", help="produce shareable Markdown without verbose details")
     args = parser.parse_args()
-    if args.app is not None and not re.fullmatch("[1-9][0-9]*", args.app):
-        parser.error("expected a positive numeric Steam ID")
+    if args.app is not None and not STEAM_ID.fullmatch(args.app):
+        parser.error("expected a positive Steam ID using ASCII digits without leading zeros")
     r = Report(args)
     home = Path.home()
     system(r)

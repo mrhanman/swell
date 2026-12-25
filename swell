@@ -170,6 +170,24 @@ BASH
         *) fail 'Choose fish, bash or zsh' ;;
     esac
 }
+# IDs are strings, including shortcut IDs wider than shell integers.
+steam_id_pattern='[1-9][0-9]*'
+valid_steam_id() {
+    local LC_ALL=C
+    [[ $1 =~ ^${steam_id_pattern}$ ]]
+}
+profile_path() {
+    printf '%s/%s.conf' "$dir" "$1"
+}
+# Private dry-run protocol mirrored by PROFILE_ERRORS in doctor.py.
+# 80 access, 81 syntax, 82 environment, 83 cwd, 84 exec, 85 Start In, 86 preload.
+profile_error() {
+    if (( dry )) && [[ ${SWELL_DOCTOR_PROBE:-} == 1 ]]; then
+        printf 'SWELL_PROFILE:%s\n' "$1" >&2
+        exit "$1"
+    fi
+    fail "$2"
+}
 # Keep lookup and launch selection consistent. Ignore helpers without a usable ID.
 process_info() {
     local base=/proc/$1 key app='' game=''
@@ -181,12 +199,12 @@ process_info() {
         esac
     done < "$base/environ" || return 1
     selected=${app:-$game}
-    [[ $selected =~ ^[1-9][0-9]*$ ]] || return 1
+    valid_steam_id "$selected" || return 1
     executable=$(readlink "$base/exe") || return 1
 }
 candidate_pids() {
     # Batch grep to avoid argv limits. Recheck ownership and exact ID in process_info.
-    local pattern='^Steam(App|Game)Id=[1-9][0-9]*$'
+    local pattern="^Steam(App|Game)Id=${steam_id_pattern}$"
     if [[ -n ${1:-} ]]; then pattern="^Steam(App|Game)Id=$1$"; fi
     printf '%s\0' /proc/[0-9]*/environ |
         LC_ALL=C xargs -0 -r grep -azlE -- "$pattern" 2>/dev/null || :
@@ -217,7 +235,7 @@ suggest_path() {
 }
 diagnose_app() {
     local base pid selected executable found=0
-    [[ $1 =~ ^[1-9][0-9]*$ ]] || fail 'Supply a numeric Steam App ID'
+    valid_steam_id "$1" || fail 'Supply a positive Steam ID using ASCII digits without leading zeros'
     while IFS= read -r base; do
         base=${base%/environ}
         pid=${base##*/}
@@ -232,7 +250,7 @@ diagnose_app() {
 create_profile() {
     local selected executable file
     process_info "$1" || fail "No readable Steam ID for PID $1. Launch through Steam and check --identify."
-    file="$dir/$selected.conf"
+    file=$(profile_path "$selected")
     (
         umask 077
         mkdir -p -- "$dir" || exit 1
@@ -304,7 +322,7 @@ check_files() {
     return "$status"
 }
 id=${SteamAppId:-${SteamGameId:-}}
-[[ $id =~ ^[0-9]+$ ]] || id=unknown
+valid_steam_id "$id" || id=unknown
 dir=${XDG_CONFIG_HOME:-$HOME/.config}/swell
 debug=0 dry=0 profiles=1 sdl=0
 while (( $# )); do
@@ -360,8 +378,31 @@ expand_path() {
         *) value=$1 ;;
     esac
 }
-if (( profiles )) && [[ $id != unknown && -f "$dir/$id.conf" ]]; then
-    profile="$dir/$id.conf"
+# A failed lookup can mean a missing directory or an unsearchable parent.
+profile_directory_ok() {
+    local path=$1
+    while [[ ! -e $path && ! -L $path ]]; do
+        case $path in
+            /|.) return 1 ;;
+            */*) path=${path%/*}; path=${path:-/} ;;
+            *) path=. ;;
+        esac
+    done
+    [[ -d $path && -x $path ]]
+}
+if (( profiles )) && [[ $id != unknown ]]; then
+    candidate=$(profile_path "$id")
+    if [[ -e $candidate || -L $candidate ]]; then
+        profile=$candidate
+    elif ! profile_directory_ok "$dir"; then
+        profile_error 80 "Cannot access profile directory: $dir"
+    elif (( dry )) && [[ ${SWELL_DOCTOR_PROBE:-} == 1 ]]; then
+        profile_error 80 "Profile disappeared: $candidate"
+    fi
+fi
+if [[ $profile != none ]]; then
+    [[ -f $profile ]] || profile_error 80 "Expected a regular profile file. Check symbolic links: $profile"
+    exec {profile_fd}< "$profile" || profile_error 80 "Cannot open profile. Check permissions: $profile"
     while IFS= read -r line || [[ -n $line ]]; do
         line=${line%$'\r'}
         case $line in
@@ -372,20 +413,21 @@ if (( profiles )) && [[ $id != unknown && -f "$dir/$id.conf" ]]; then
             exec=?*) expand_path "${line#*=}"; program=$value ;;
             env.*=*)
                 name=${line%%=*}; name=${name#env.}
-                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || fail "Invalid key in $profile"
+                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || profile_error 82 "Invalid key in $profile"
                 expand_path "${line#*=}"
                 if [[ $name == LD_PRELOAD && $value == /* && $value != *:* ]]; then
-                    [[ $value != *" "* ]] || fail "LD_PRELOAD requires a path without spaces. Use a symlink and set STEAM_ROOT."
-                    [[ -r $value ]] || fail "Missing preload library: $value"
+                    [[ $value != *" "* ]] || profile_error 86 "LD_PRELOAD requires a path without spaces. Use a symlink and set STEAM_ROOT."
+                    [[ -r $value ]] || profile_error 86 "Missing preload library: $value"
                 fi
                 changes+=("$name=$value") ;;
             unset=*)
                 name=${line#*=}
-                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || fail "Invalid unset in $profile"
+                [[ $name =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || profile_error 82 "Invalid unset in $profile"
                 changes+=("$name") ;;
-            *) fail "Unknown setting in $profile: ${line%%=*}" ;;
+            *) profile_error 81 "Unknown setting in $profile: ${line%%=*}" ;;
         esac
-    done < "$profile"
+    done <&"$profile_fd"
+    exec {profile_fd}<&-
 fi
 if (( debug && !dry )); then
     cache=${XDG_CACHE_HOME:-$HOME/.cache}
@@ -403,13 +445,18 @@ if (( dry || debug )); then
 fi
 if [[ -n $work ]]; then
     if [[ -f $work ]]; then
-        fail "cwd points to a file. Did you mean cwd=$(dirname -- "$work")? You can also omit cwd to use Steam's Start In."
+        profile_error 83 "cwd points to a file. Did you mean cwd=$(dirname -- "$work")? You can also omit cwd to use Steam's Start In."
     fi
-    [[ -d $work ]] || fail "Working directory does not exist or is inaccessible: $work"
-    CDPATH='' cd -- "$work" || fail "Cannot enter $work"
+    [[ -d $work ]] || profile_error 83 "Working directory does not exist or is inaccessible: $work"
+    CDPATH='' cd -- "$work" || profile_error 83 "Cannot enter $work"
 fi
 if [[ -n $program ]]; then
-    [[ -f $program && -x $program ]] || fail "Missing or non-executable launcher: $program"
+    if [[ ! -f $program || ! -x $program ]]; then
+        if [[ $program != /* && -z $work ]]; then
+            profile_error 85 "Missing or non-executable launcher here: $program. Check Steam's Start In directory or set cwd."
+        fi
+        profile_error 84 "Missing or non-executable launcher: $program. Check exec and execute permissions."
+    fi
     set -- "$program"
 fi
 if (( $# == 0 )); then usage >&2; exit 2; fi

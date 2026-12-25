@@ -47,6 +47,149 @@ class Doctor(unittest.TestCase):
         self.assertEqual(x.returncode, status, x.stdout+x.stderr)
         return x.stdout + x.stderr
 
+    def wrapper(self, *args, **env):
+        return subprocess.run(["./swell", *args], env={**self.env, "SteamAppId": self.profile.stem, **env},
+                              capture_output=True, text=True, timeout=3)
+
+    def test_eight_profiles(self):
+        for n in range(7):
+            self.profile.with_name(f"11111111{n}.conf").touch()
+        self.profile.write_text("exec=/missing/private-directory\n")
+        out = self.check(status=1)
+        self.assertIn("FAIL  " + self.profile.name, out)
+        self.assertIn("7 passed", out)
+        self.profile.with_name("private-\033.conf").touch()
+        for opts in [(), ("--verbose",)]:
+            out = self.check("--report", *opts, status=1)
+            self.assertIn("| FAIL | Profile 8 |", out)
+            for secret in (self.profile.stem, "11111111", "private-", "998877665.conf", "\033", str(self.home)):
+                self.assertNotIn(secret, out)
+
+    def test_protocol(self):
+        for code, setting in enumerate(["", "bad=x", "unset=1", "cwd=/missing",
+                                        "exec=/missing", "exec=./missing", "env.LD_PRELOAD=/missing"], 80):
+            with self.subTest(code=code):
+                self.profile.write_text(setting)
+                if code == 80:
+                    self.profile.unlink()
+                    self.profile.mkdir()
+                try:
+                    args = ("--dry-run", "/bin/true")
+                    result = self.wrapper(*args, SWELL_DOCTOR_PROBE="1")
+                    self.assertEqual(result.returncode, code)
+                    self.assertEqual(result.stderr.splitlines()[-1], f"SWELL_PROFILE:{code}")
+                    self.assertEqual(self.wrapper(*args).returncode, 1)
+                    self.assertEqual(self.wrapper("/bin/true", SWELL_DOCTOR_PROBE="1").returncode, 1)
+                    self.check(status=0 if code == 85 else 1)
+                finally:
+                    if code == 80:
+                        self.profile.rmdir()
+
+    def test_unexpected_probe(self):
+        for code, err in [(85, ""), (85, "SWELL_PROFILE:84"), (1, "SWELL_PROFILE:85"),
+                          (-9, ""), (99, "SWELL_PROFILE:99")]:
+            with patch.dict(os.environ, self.env, clear=True), \
+                    patch.object(d.subprocess, "run", return_value=SimpleNamespace(returncode=code, stderr=err)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                report = d.Report(SimpleNamespace(report=True, verbose=True))
+                d.profiles(report, self.home, None, "./swell")
+                self.assertEqual(report.failed, 1)
+                self.assertIn("Could not complete", out.getvalue())
+
+    def check_config_launch(self, config, blocked, expected="launched"):
+        child = ("/bin/sh", "-c", 'echo "${DEMO-launched}"')
+        for options in [(), ("--no-profile",)]:
+            result = self.wrapper(*options, *child, XDG_CONFIG_HOME=str(config))
+            refused = blocked and not options
+            output = "launched" if options else expected
+            self.assertEqual(result.stdout, "" if refused else output + "\n")
+            self.assertEqual(result.returncode, 1 if refused else 0)
+
+    def test_config_search(self):
+        config = self.profile.parent.parent
+        for folder in (config, self.home):
+            with self.subTest(folder=folder):
+                mode = folder.stat().st_mode
+                folder.chmod(0o600)
+                try:
+                    self.check_config_launch(config, blocked=not os.access(folder, os.X_OK),
+                                             expected="private-setting")
+                finally:
+                    folder.chmod(mode)
+
+    def test_config_components(self):
+        self.check_config_launch(self.home / "missing/nested", blocked=False)
+        self.check_config_launch(str(self.profile) + "/nested/", blocked=True)
+
+    def test_dangling_config(self):
+        folder = self.profile.parent
+        folder.rename(self.home / "saved")
+        folder.symlink_to("private-missing")
+        self.check_config_launch(folder.parent, blocked=True)
+        out = self.check("--report", "--verbose", status=1)
+        self.assertIn("| FAIL | Profile directory | Check config directory permissions.", out)
+        for secret in ("No matching profile", "private-missing", str(self.home), "\033"):
+            self.assertNotIn(secret, out)
+
+    def test_access(self):
+        self.profile.unlink()
+        self.assertEqual(self.wrapper("/bin/true").returncode, 0)
+        self.profile.symlink_to("missing")
+        for kind in ("broken", "fifo", "unreadable"):
+            if kind == "fifo":
+                os.mkfifo(self.profile)
+            elif kind == "unreadable":
+                self.profile.touch(mode=0)
+                if os.access(self.profile, os.R_OK):
+                    self.skipTest("can read mode 000")
+            self.assertEqual(self.wrapper("/bin/true").returncode, 1)
+            self.assertEqual(self.wrapper("--no-profile", "/bin/true").returncode, 0)
+            self.profile.unlink()
+
+    def test_ids(self):
+        large = "9" * 30
+        self.profile.with_name(large + ".conf").write_text("args=large")
+        for app in ("0", "001", "1x", "١"):
+            self.profile.with_name(app + ".conf").write_text("args=wrong")
+            self.assertEqual(self.wrapper("printf", "%s", SteamAppId=app, SteamGameId=large).stdout, "")
+            self.check("--app", app, status=2)
+        self.assertIn("001.conf", self.check())
+        self.assertEqual(self.wrapper("printf", "%s", SteamAppId="", SteamGameId=large).stdout, "large")
+        self.assertIn("1 passed", self.check("--app", large))
+
+    def test_process_ids(self):
+        large = "9" * 30
+        for app in ("0", "001", ""):
+            with subprocess.Popen(["sleep", "30"], env={**self.env, "SteamAppId": app,
+                                                        "SteamGameId": large}) as child:
+                try:
+                    pid = str(child.pid)
+                    listing = self.wrapper("--identify").stdout
+                    created = self.wrapper("--create-profile", pid)
+                    matched = self.wrapper("--diagnose-app", large)
+                    if app:
+                        self.assertNotIn(pid + "\t", listing)
+                        self.assertEqual(created.returncode, 1)
+                        self.assertNotIn(f"PID {pid} ", matched.stdout)
+                        self.assertIn("leading zeros", self.wrapper("--diagnose-app", app).stderr)
+                    else:
+                        self.assertIn(f"{pid}\t{large}.conf", listing)
+                        self.assertEqual(created.returncode, 0)
+                        self.assertIn(f"PID {pid} ", matched.stdout)
+                finally:
+                    child.terminate()
+
+    def test_start_in(self):
+        self.profile.write_text("exec=./private-demo")
+        self.assertIn("Start In", self.check())
+        self.profile.write_text("cwd=~\nexec=./private-demo")
+        self.check(status=1)
+        demo = self.home / "private-demo"
+        demo.touch()
+        self.check(status=1)
+        demo.chmod(0o700)
+        self.assertIn("1 passed", self.check())
+
     def test_report(self):
         out = self.check("--app", self.profile.stem, "--report", "--verbose")
         self.assertIn("| OK | GE front", out)
@@ -70,7 +213,7 @@ class Doctor(unittest.TestCase):
     def test_bad_profile(self):
         self.profile.write_text("bad-private-directive=value\n")
         out = self.check("--report", status=1)
-        self.assertIn("Profile dry run", out)
+        self.assertIn("| FAIL | Profile 1 |", out)
         self.assertNotIn("bad-private", out)
         self.assertIn("No matching profile", self.check("--app", "123456789"))
 
